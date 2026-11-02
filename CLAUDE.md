@@ -126,7 +126,7 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
 - **Pausa:** `portal.onPausa` chama `pausarJogo`, que para `core/relogio.js` e as animações de CSS (`body.pausado`). Cena, palco, álbum, contador e toda a agenda param juntos, e a volta não salta. A Poki não pede pausa: lá o relógio é o `performance.now()`.
 - **Anúncios:** valem as regras de `main.js` e as da seção Poki. O contador 3, 2, 1 nunca chama `gameplayStart`. Na Y8 só existem `next` (a passagem) e `reward` (a dica); o pre-roll é dela.
 - **Botão de vídeo:** o `<body>` da build nasce com `sem-anuncio`, e o botão só aparece se o SDK disser que há anúncio. Sem SDK ou sem ids, o jogo segue sem ele.
-- **Y8:** os ids entram por `Y8_APP_ID` e `Y8_GAME_ID`; sem eles, o zip leva `-sem-ids` no nome e sai sem anúncios.
+- **Y8:** os ids entram por `Y8_APP_ID` e `Y8_GAME_ID`; sem eles, o zip leva `-sem-ids` no nome e sai sem anúncios. Com o build final, a `provar-portal` usa o SDK falso desde o início, sem nunca carregar o real, e confere que os ids do zip chegam ao `init`.
 - **CrazyGames:** o zip é o da Basic Launch, sem anúncios. A Full Launch pede os anúncios, o `muteAudio`, o progresso no `SDK.data` e tirar o botão de vídeo da tela de jogo, porque a regra de anúncios proíbe pedido de rewarded em jogo ativo.
 - **Capturas:** rodam sobre `dist-portais/<portal>/` em 127.0.0.1, o único lugar em que os ganchos existem, e mostram a tela do público (sem o botão de vídeo). As portas das ferramentas novas são 6300 a 6302 e 9630 e 9631.
 - **Imagens:** seguem as de terceiros, sem licença verificada (ver Arte). Nada em capa, vídeo ou texto de portal diz que o jogo tem direitos sobre elas.

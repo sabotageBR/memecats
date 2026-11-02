@@ -1,13 +1,14 @@
 // Prova um build de portal num Chrome de verdade, pelo DevTools Protocol, em tres partes:
 // 1. em 127.0.0.1, com os ganchos: joga, perde o foco na revelacao (relogio, cena, agenda, contador
 //    e animacoes param, e o som muta), volta, e o contador passa de nivel sem gameplayStart;
-// 2. so na Y8, com um SDK falso servido no lugar do verdadeiro e ids de teste: o intervalo so na
+// 2. so na Y8, com um SDK falso servido no lugar do verdadeiro e ids de teste (no build final, os ids
+//    dele, e o falso desde a parte 1): o intervalo so na
 //    entrada do nivel 4, mudo e pausa quando o anuncio comeca, rewarded so por escolha, idioma;
 // 3. com um dominio de fora (portal.teste): sem ganchos, sem parametro, sem botao de video, so o
 //    SDK do portal na rede, e o nivel 1 jogado com toques ate o nivel 2.
 // Uso: node tools/provar-portal.mjs <y8|crazygames> [pasta das telas que a CrazyGames olha]
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { RAIZ, servir } from './servir.mjs';
@@ -19,6 +20,9 @@ if (!SDK[portal] || !existsSync(join(RAIZ, 'dist-portais', portal, 'index.html')
   process.exit(1);
 }
 const pastaTelas = process.argv[3] ? resolve(process.argv[3]) : null;
+// build final: os ids reais vao nela, e o SDK real nunca entra (a prova nao fala com a Y8 em nome do jogo)
+const idsBuild = portal === 'y8' ? readFileSync(join(RAIZ, 'dist-portais/y8/src/core/ids.js'), 'utf8') : '';
+const comIds = portal === 'y8' && !idsBuild.includes('"appId":""');
 const porta = 6301, portaDep = 9630;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAMANHOS = [[800, 450], [821, 462], [907, 510], [1080, 607], [1920, 1080], [390, 844]];
@@ -96,6 +100,46 @@ await cmd('Network.enable');
 await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 // navegador em ingles, seja qual for a maquina: assim o idioma do portal aparece de verdade
 await cmd('Emulation.setUserAgentOverride', { userAgent: await av('navigator.userAgent'), acceptLanguage: 'en-US' });
+const FALSO = `window.__y8 = { ads: [], durante: null };
+window.y8 = {
+  emitReadyEvent() { window.dispatchEvent(new Event('y8sdk.ready')); },
+  sdk() {
+    return {
+      init: async (a, b) => { __y8.init = [a.appId, b.gameId]; },
+      getPlatformLocale: async () => window.__y8Locale || 'pt-BR',
+      showAd(o) {
+        __y8.ads.push(o.type);
+        __y8.noPedido = [__mc.audio.calado, __mc.relogio.parado];
+        setTimeout(() => {
+          o.beforeAd();
+          const t = __mc.relogio.agora();
+          __y8.durante = [__mc.audio.calado, __mc.relogio.parado, __mc.J.nivel];
+          setTimeout(() => {
+            __y8.parouRelogio = __mc.relogio.agora() === t;
+            if (o.type === 'reward') o.adViewed();
+            o.afterAd();
+            o.adBreakDone({ breakStatus: 'viewed' });
+          }, 500);
+        }, 120);
+      },
+    };
+  },
+};`;
+/** Responde pelo SDK real e, no rascunho, tambem pelos ids. */
+function rotaFalsa(p) {
+  const ids = p.request.url.endsWith('src/core/ids.js');
+  cmd('Fetch.fulfillRequest', {
+    requestId: p.requestId,
+    responseCode: 200,
+    responseHeaders: [{ name: 'content-type', value: 'text/javascript' }],
+    body: Buffer.from(ids ? "export const IDS = { appId: 'teste', gameId: '1' };\n" : FALSO).toString('base64'),
+  });
+}
+if (comIds) {
+  ouvintes.set('Fetch.requestPaused', rotaFalsa);
+  await cmd('Network.setCacheDisabled', { cacheDisabled: true });
+  await cmd('Fetch.enable', { patterns: [{ urlPattern: 'https://cdn.y8.com/*' }] });
+}
 const base = `/dist-portais/${portal}/index.html`;
 const local = `http://127.0.0.1:${porta}${base}`;
 
@@ -105,6 +149,7 @@ await cmd('Page.navigate', { url: `${local}?lang=en&nivel=2` });
 conferir(await ate('!!(window.__mc && __mc.J.tab)'), 'o jogo abriu');
 conferir((await av('document.title')) === 'Meme Cats Puzzle', 'titulo Meme Cats Puzzle');
 if (portal === 'crazygames') conferir(await ate("window.CrazyGames && window.CrazyGames.SDK && window.CrazyGames.SDK.environment === 'local'", 6000), 'SDK real da CrazyGames carregado');
+else if (comIds) conferir(await ate('!!window.__y8', 3000), 'com ids, o SDK sobe, e e o falso');
 else conferir(!(await av("!!document.querySelector('script[src*=\"minimal-sdk\"]')")), 'sem ids, o SDK da Y8 nem carrega');
 await ate("__mc.J.fase === 'jogando'");
 await espera(300);
@@ -179,45 +224,19 @@ const celulas = await av('[0, 1, 2, 3].map((c) => { const r = __mc.cena.layout.c
 
 // --------------------------------------------------- 2. anuncios, com SDK falso
 if (portal === 'y8') {
-  process.stdout.write('\n2. Y8 com SDK falso e ids de teste (a logica, nao o anuncio de verdade)\n');
-  const FALSO = `window.__y8 = { ads: [], durante: null };
-window.y8 = {
-  emitReadyEvent() { window.dispatchEvent(new Event('y8sdk.ready')); },
-  sdk() {
-    return {
-      init: async () => {},
-      getPlatformLocale: async () => 'pt-BR',
-      showAd(o) {
-        __y8.ads.push(o.type);
-        __y8.noPedido = [__mc.audio.calado, __mc.relogio.parado];
-        setTimeout(() => {
-          o.beforeAd();
-          const t = __mc.relogio.agora();
-          __y8.durante = [__mc.audio.calado, __mc.relogio.parado, __mc.J.nivel];
-          setTimeout(() => {
-            __y8.parouRelogio = __mc.relogio.agora() === t;
-            if (o.type === 'reward') o.adViewed();
-            o.afterAd();
-            o.adBreakDone({ breakStatus: 'viewed' });
-          }, 500);
-        }, 120);
-      },
-    };
-  },
-};`;
-  ouvintes.set('Fetch.requestPaused', (p) => {
-    const ids = p.request.url.endsWith('src/core/ids.js');
-    cmd('Fetch.fulfillRequest', {
-      requestId: p.requestId,
-      responseCode: 200,
-      responseHeaders: [{ name: 'content-type', value: 'text/javascript' }],
-      body: Buffer.from(ids ? "export const IDS = { appId: 'teste', gameId: '1' };\n" : FALSO).toString('base64'),
-    });
-  });
-  await cmd('Network.setCacheDisabled', { cacheDisabled: true });
-  await cmd('Fetch.enable', { patterns: [{ urlPattern: '*/src/core/ids.js' }, { urlPattern: 'https://cdn.y8.com/*' }] });
+  process.stdout.write(`\n2. Y8 com SDK falso e ${comIds ? 'os ids do zip' : 'ids de teste'} (a logica, nao o anuncio de verdade)\n`);
+  if (!comIds) {
+    ouvintes.set('Fetch.requestPaused', rotaFalsa);
+    await cmd('Network.setCacheDisabled', { cacheDisabled: true });
+    await cmd('Fetch.enable', { patterns: [{ urlPattern: '*/src/core/ids.js' }, { urlPattern: 'https://cdn.y8.com/*' }] });
+  }
   await cmd('Page.navigate', { url: `${local}?nivel=2` });
   conferir(await ate('!!(window.__mc && window.__y8 && __mc.portal.sdkPronto)'), 'com ids, o adaptador liga o SDK');
+  if (comIds) {
+    const [, appId, gameId] = idsBuild.match(/"appId":"([^"]+)","gameId":"([^"]+)"/);
+    const init = await av('JSON.stringify(__y8.init)');
+    conferir(init === JSON.stringify([appId, gameId]), `os ids do zip chegam ao init do SDK: ${init}`);
+  }
   conferir(await ate("getComputedStyle(document.getElementById('bDica')).display !== 'none'", 3000), 'com SDK, o botao de video aparece');
   conferir((await av("document.getElementById('aTitulo').textContent")) === 'Álbum de gatos', 'o idioma do portal entra (pt-BR)');
   await ate("__mc.J.fase === 'jogando'");
@@ -242,13 +261,15 @@ window.y8 = {
   conferir(await ate("__mc.J.fase === 'jogando' || __mc.J.fase === 'entrando'"), 'o jogo volta depois do anuncio');
   conferir((await av('__mc.audio.calado')) === false && (await av('__mc.relogio.parado')) === false, 'som e relogio voltam');
   conferir(!(await av('__mc.portal.jogando')), 'sem gameplayStart ate o proximo toque');
-  await cmd('Fetch.disable');
-  ouvintes.delete('Fetch.requestPaused');
+  if (!comIds) {
+    await cmd('Fetch.disable');
+    ouvintes.delete('Fetch.requestPaused');
+  }
 } else process.stdout.write('\n2. CrazyGames: sem anuncios na Basic Launch, nada a provar\n');
 
 // --------------------------------------------------- 3. o que o publico alcanca
 process.stdout.write('\n3. dominio de fora, com o gancho de teste plantado\n');
-await cmd('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__memecatsTeste = { nivel: 9, fixo: true };' });
+await cmd('Page.addScriptToEvaluateOnNewDocument', { source: `window.__memecatsTeste = { nivel: 9, fixo: true };${comIds ? " window.__y8Locale = 'en';" : ''}` });
 externos = [];
 erros.length = 0;
 await cmd('Page.navigate', { url: `http://portal.teste:${porta}${base}?nivel=12&auto=200&lang=es&revelar` });
@@ -257,13 +278,19 @@ await espera(2500);
 conferir((await av('typeof window.__mc')) === 'undefined', 'window.__mc nao existe');
 conferir((await av("document.getElementById('placaNum').textContent")) === '1', '?nivel e ?auto nao valem: nivel 1');
 conferir((await av("document.getElementById('placaRotulo').textContent")) === 'Level', '?lang nao vale');
-conferir(await av("document.body.classList.contains('sem-anuncio')"), 'sem SDK ou sem ids, sem-anuncio');
-conferir((await av("getComputedStyle(document.getElementById('bDica')).display")) === 'none', 'o botao de video sumiu');
+if (comIds) {
+  conferir(!(await av("document.body.classList.contains('sem-anuncio')")), 'com ids e SDK, sem a marca sem-anuncio');
+  conferir((await av("getComputedStyle(document.getElementById('bDica')).display")) !== 'none', 'com ids e SDK, o botao de video aparece');
+} else {
+  conferir(await av("document.body.classList.contains('sem-anuncio')"), 'sem SDK ou sem ids, sem-anuncio');
+  conferir((await av("getComputedStyle(document.getElementById('bDica')).display")) === 'none', 'o botao de video sumiu');
+}
 conferir(!(await av("document.querySelector('script[src*=\"sdkcheck\"]') || null")), 'sem banco de testes');
 for (const r of ['tools', 'test', 'arte', 'docs', 'marketing', 'package.json', 'CLAUDE.md']) conferir(!existsSync(join(RAIZ, 'dist-portais', portal, r)), `${r} fora da build`);
 const fora = [...new Set(externos)].filter((u) => !u.startsWith(SDK[portal]) && !u.includes('crazygames.com'));
 conferir(!fora.length, `rede so com o SDK do portal ${fora.slice(0, 3).join(' | ')}`);
-if (portal === 'y8') conferir(!externos.length, 'sem ids, nenhum pedido externo');
+if (comIds) conferir(new Set(externos).size === 1 && externos[0] === SDK.y8, 'com ids, so o SDK sai para fora, e o falso responde');
+else if (portal === 'y8') conferir(!externos.length, 'sem ids, nenhum pedido externo');
 for (let k = 0; k < 4 && !(await av("document.getElementById('placa').classList.contains('revelado')")); k++) {
   for (const [p, q] of [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]) {
     await tocar(...celulas[p]);
@@ -273,7 +300,7 @@ for (let k = 0; k < 4 && !(await av("document.getElementById('placa').classList.
     if (await av("document.getElementById('placa').classList.contains('revelado')")) break;
   }
 }
-conferir(await ate("document.getElementById('placa').classList.contains('revelado')", 3000), 'sem SDK, o nivel 1 fecha com toques');
+conferir(await ate("document.getElementById('placa').classList.contains('revelado')", 3000), `${comIds ? 'com SDK' : 'sem SDK'}, o nivel 1 fecha com toques`);
 conferir(await ate("!document.getElementById('placa').classList.contains('revelado') && document.getElementById('placaNum').textContent === '2'", 12000), 'e passa ao nivel 2');
 conferir(!erros.length, `sem erros na pagina ${erros.slice(0, 2).join(' | ')}`);
 ws.close();
