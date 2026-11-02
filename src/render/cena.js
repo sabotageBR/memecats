@@ -2,8 +2,8 @@
 // cola entre pecas certas, selecao e arrasto), mao do tutorial, espiada, selo
 // de combo, PERFECT e a revelacao (brilho, confete e o palco com a reacao).
 //
-// Um relogio so: todo metodo recebe "agora" de performance.now(), o mesmo da
-// agenda do main.js. A cena nao conhece regra: so le o tabuleiro que recebe.
+// Um relogio so: todo metodo recebe "agora" do relogio do jogo (core/relogio.js),
+// o mesmo da agenda do main.js. A cena nao conhece regra: so le o tabuleiro que recebe.
 
 import { certa, colada } from '../jogo/tabuleiro.js';
 import { criarPalco } from './palco.js';
@@ -140,7 +140,7 @@ function estrela(c, x, y, s, cor) {
 }
 
 /**
- * Texto de jogo no padrao Poki, centrado em (0, 0): extrusao embaixo,
+ * Texto de jogo gordo, centrado em (0, 0): extrusao embaixo,
  * contorno grosso, degrade vertical com faixa de brilho. Cada parte tem a
  * propria escala (o "x" menor do combo) e o proprio pulo (dy, em tam).
  * @param {CanvasRenderingContext2D} c

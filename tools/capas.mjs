@@ -1,0 +1,47 @@
+// Capas e promos dos portais (CrazyGames e Y8), recompostas em tools/thumb.html com o titulo.
+// Sai o PNG exato do canvas (lido do dataURL do #medidas), sem depender do tamanho da janela.
+// Uso: node tools/capas.mjs [saida=../distribuicao/meme-cats-puzzle]
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { servir, RAIZ } from './servir.mjs';
+
+const saida = resolve(process.argv[2] || join(RAIZ, '../distribuicao/meme-cats-puzzle'));
+const PECAS = [
+  ['crazygames/cover-landscape-1920x1080.png', 1920, 1080],
+  ['crazygames/cover-portrait-800x1200.png', 800, 1200],
+  ['crazygames/cover-square-800x800.png', 800, 800],
+  ['y8/promo-landscape-1920x1080.png', 1920, 1080],
+  ['y8/promo-portrait-1080x1920.png', 1080, 1920],
+  ['y8/promo-card-760x570.png', 760, 570],
+  ['fontes/capa-1080x1620.png', 1080, 1620], // o primeiro quadro do video retrato da CrazyGames
+];
+
+/** Roda o Chrome e devolve o DOM. */
+function chrome(args, ms) {
+  return new Promise((ok) => {
+    const p = spawn('google-chrome', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    const t = setTimeout(() => p.kill('SIGKILL'), ms);
+    p.on('close', () => { clearTimeout(t); ok(out); });
+  });
+}
+
+const porta = 6300;
+const fechar = await servir(porta);
+for (const [nome, l, a] of PECAS) {
+  const perfil = mkdtempSync(join(tmpdir(), 'mc-capa-'));
+  const dom = await chrome(['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+    `--user-data-dir=${perfil}`, '--window-size=900,900', '--virtual-time-budget=6000', '--dump-dom',
+    `http://127.0.0.1:${porta}/tools/thumb.html?capa&l=${l}&a=${a}`], 120000);
+  rmSync(perfil, { recursive: true, force: true });
+  const b64 = (dom.match(/data:image\/png;base64,([^<]+)</) || [])[1];
+  if (!b64) { process.stdout.write(`sem PNG: ${nome}\n`); await fechar(); process.exit(1); }
+  const arq = join(saida, nome);
+  mkdirSync(join(arq, '..'), { recursive: true });
+  writeFileSync(arq, Buffer.from(b64, 'base64'));
+  process.stdout.write(`${arq} (${l}x${a})\n`);
+}
+await fechar();

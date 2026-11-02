@@ -1,5 +1,5 @@
 // Textos do jogo. Quase tudo e icone; o que sobra cabe aqui.
-// Ingles e o padrao (Poki e global); PT e ES pelo idioma do navegador.
+// Ingles e o padrao (o portal e global); PT e ES pelo idioma do navegador.
 // Os nomes dos gatos ficam no catalogo (src/jogo/catalogo.js).
 
 const TEXTOS = {

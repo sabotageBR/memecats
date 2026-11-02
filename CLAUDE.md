@@ -34,7 +34,9 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
   - `provisorio.js`: o gato desenhado em canvas, só para quando a imagem falha ao carregar.
 - **`src/arte/`: arte processada**, que é **gerada** por `npm run arte`. O `manifesto.js` também é gerado; não edite à mão.
 - **`src/core/`:**
+  - `portal.js`: o portal do jogo. Aqui reexporta o `poki.js`; a build da Y8 e a da CrazyGames trocam este arquivo pelo adaptador delas;
   - `poki.js`, cópia do colortrain, com fila e prazos;
+  - `relogio.js`: o relógio do jogo (`agora`, `depois` e `pausar`), que os portais param;
   - `audio.js`: síntese, incluindo a voz de gato por formantes, a nota sem fim do combo e os sons das reações;
   - `armazenamento.js`, `depuracao.js` e `rng.js`.
 - **`src/ui/`:**
@@ -58,14 +60,16 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
 ## Convenções
 - Código e comentários em português, comentários em ASCII. 2 espaços, aspas simples, ponto e vírgula, `catch { /* ignora */ }`. JSDoc no lugar de tipos.
 - Fronteiras vigiadas por `test/estilo.test.js`:
-  - só `main.js` importa `poki.js`;
+  - só `portal.js` importa `poki.js`, e só `main.js` importa `portal.js`;
+  - nada de escrever "Poki" em `src/` fora desses dois arquivos: a build dos portais copia o `src/` inteiro e reprova a marca;
+  - só `relogio.js` lê o tempo e agenda (a exceção é o timer do mudo em `audio.js`);
   - só `armazenamento.js` toca o `localStorage`;
   - só `depuracao.js` lê a URL;
   - `src/jogo/` não usa sorteio, DOM nem relógio. O teste procura o texto, inclusive em comentário: `Math.random`, `document.`, `window.`, `Date.now`, `performance.now` e `setTimeout`;
   - sem `console.log`, `console.info` nem `console.debug`;
-  - a única URL externa é o SDK da Poki;
+  - a única URL externa é o SDK da Poki, e cada adaptador de `portais/` só cita o SDK do próprio portal;
   - o `index.html` pede `viewport-fit=cover`.
-- **Um relógio só:** `performance.now()`, passado como `agora` para a cena e o palco. O carimbo do `requestAnimationFrame` não é usado.
+- **Um relógio só:** `relogio.agora()` (`core/relogio.js`), passado como `agora` para a cena, o palco e o álbum. Timer novo usa `depois` (`main.js`), nunca `setTimeout`. O carimbo do `requestAnimationFrame` não é usado.
 - O texto é quase todo em ícone. EN é o padrão, com PT e ES em `src/i18n/textos.js`. Os nomes dos gatos ficam no catálogo.
 - **Toda proposta visual vai como imagem ou protótipo jogável**, nunca como descrição (preferência do usuário vinda do colortrain).
 
@@ -116,8 +120,32 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
   - `measure('level', N, 'stuck')`: o jogador empacou no nível. Aparece em Other Events.
   - `measure('button', 'peek'|'hint', 'visible'|'interact')`: botões de ajuda. Aparece em Interaction Events. `visible` sai no começo do nível (o da Dica só com SDK) e quando o Espiar recarrega.
 
+## Portais Y8 e CrazyGames
+- **Sem a Poki no zip:** `tools/empacotar-portal.mjs` tira o `poki.js`, põe no lugar o adaptador de `portais/` e a `portais/protocolo.js`, tira a tag do SDK da Poki e o bloco do banco de testes da `depuracao.js` e reprova o que sobrar: `poki` em nome ou conteúdo de texto, URL de fora do SDK do portal, `console.log`, import quebrado ou arte do manifesto que não veio. Bytes de imagem que formem `poki` por acaso só viram aviso: relate, não altere a imagem.
+- **Regras do protocolo:** mudo e pausa só quando o anúncio começa; foco perdido e aba escondida pausam e mutam; sem resposta, os anúncios desligam na sessão.
+- **Pausa:** `portal.onPausa` chama `pausarJogo`, que para `core/relogio.js` e as animações de CSS (`body.pausado`). Cena, palco, álbum, contador e toda a agenda param juntos, e a volta não salta. A Poki não pede pausa: lá o relógio é o `performance.now()`.
+- **Anúncios:** valem as regras de `main.js` e as da seção Poki. O contador 3, 2, 1 nunca chama `gameplayStart`. Na Y8 só existem `next` (a passagem) e `reward` (a dica); o pre-roll é dela.
+- **Botão de vídeo:** o `<body>` da build nasce com `sem-anuncio`, e o botão só aparece se o SDK disser que há anúncio. Sem SDK ou sem ids, o jogo segue sem ele.
+- **Y8:** os ids entram por `Y8_APP_ID` e `Y8_GAME_ID`; sem eles, o zip leva `-sem-ids` no nome e sai sem anúncios.
+- **CrazyGames:** o zip é o da Basic Launch, sem anúncios. A Full Launch pede os anúncios, o `muteAudio`, o progresso no `SDK.data` e tirar o botão de vídeo da tela de jogo, porque a regra de anúncios proíbe pedido de rewarded em jogo ativo.
+- **Capturas:** rodam sobre `dist-portais/<portal>/` em 127.0.0.1, o único lugar em que os ganchos existem, e mostram a tela do público (sem o botão de vídeo). As portas das ferramentas novas são 6300 a 6302 e 9630 e 9631.
+- **Imagens:** seguem as de terceiros, sem licença verificada (ver Arte). Nada em capa, vídeo ou texto de portal diz que o jogo tem direitos sobre elas.
+
+| Comando | O que faz |
+|---|---|
+| `[Y8_APP_ID=.. Y8_GAME_ID=..] node tools/empacotar-portal.mjs <y8\|crazygames> [pasta]` | Build do portal em `dist-portais/<portal>/` e zip (padrão: `../distribuicao/meme-cats-puzzle/<portal>/`); na CrazyGames, também a pasta extraída |
+| `node tools/provar-portal.mjs <y8\|crazygames> [pasta]` | Abre o build no Chrome: pausa inteira, anúncios com SDK falso (Y8) e o que o público alcança num domínio de fora; com pasta, grava as telas que a CrazyGames olha |
+| `node tools/capas.mjs [saida]` | Capas e promos dos portais (`?capa` em `tools/thumb.html`) |
+| `node tools/video-portais.mjs video <nivel> <LxA> <dpr> <saida.mp4> [seg] [portal]` | Gravação contínua, com relógio virtual, jogada com toques no canvas |
+| `node tools/video-portais.mjs prints <pasta> [portal]` | Os 12 screenshots da Y8 (cenas em `CENAS`) |
+| `node tools/video-portais.mjs grades <LxA> [portal]` | A grade de cada nível nessa tela |
+
+Depois das capturas: `bash ../distribuicao/montar-videos.sh meme-cats-puzzle` e `node ../distribuicao/conferir.mjs meme-cats-puzzle`.
+
+Gravações usadas em `distribuicao/meme-cats-puzzle/fontes/`: nível 4 (o Smudge com a fala `?!`, e depois o Salad) em `960x540` dpr 2, `540x810` dpr 2 e `640x480` dpr 1,5, com 21 s.
+
 ## Comandos
-- `npm test` (`node --test test/*.test.js`, sem dependências): lógica, curva, catálogo, manifesto de arte, wrapper do SDK, nota sem fim e estilo.
+- `npm test` (`node --test test/*.test.js`, sem dependências): lógica, curva, catálogo, manifesto de arte, wrapper do SDK, protocolo dos portais, relógio, nota sem fim e estilo.
   - Um arquivo só: `node --test test/tabuleiro.test.js`.
   - Um teste só: `node --test --test-name-pattern="colada" test/tabuleiro.test.js`.
   - `test/apoio/` tem o SDK falso e o relógio falso que o `poki.test.js` usa.
@@ -125,7 +153,8 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
   - `?nivel=12` e `?gato=crying`;
   - `?auto=300` (joga sozinho e passa de nível);
   - `?fixo`, `?semanuncio`, `?album`, `?todos` (álbum completo);
-  - `?revelar` (resolve e mostra a reação).
+  - `?revelar` (resolve e mostra a reação);
+  - `?lang=en` (idioma fixo, para capturas).
 - `npm run arte`: processa `arte/bruto/` (ver acima). `--so=crying,maxwell` processa só esses.
 - A build tem cerca de 3 MB, quase tudo JPEG e WebP, que não comprimem. A carga inicial é só o gato do nível e a pré-carga do próximo.
 - `npm run sdkcheck`: banco do SDK falso (`tools/sdkcheck.html`) nos cenários normal, recusa, bloqueado, pendente e lsquebrado.
@@ -136,7 +165,7 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
   4. sdkcheck sobre a build;
   5. prints nos tamanhos de iframe da Poki.
 - As ferramentas de Chrome chamam o binário `google-chrome`. Rode um Chrome headless por vez. No headless o rAF só roda na captura: para ver uma reação num instante exato, chame `__mc.cena.reagir(performance.now())` e capture depois de N ms.
-- `window.__mc` (`J`, `cena`, `executar`, `poki`, `audio`, `proximo` e `auto(ms)`) só existe no local ou com o gancho `window.__memecatsTeste` do `sdkcheck.html`.
+- `window.__mc` (`J`, `cena`, `executar`, `portal`, `audio`, `relogio`, `proximo`, `dica()` e `auto(ms)`) só existe no local ou com o gancho `window.__memecatsTeste` do `sdkcheck.html`. A build dos portais tira esse gancho.
 - `node tools/thumb.mjs [a b c]` gera a thumb da Poki (`tools/thumb.html`) em 1256 e 628, em `marketing/thumb/opcoes/<opcao>-<tamanho>.png`. Tem Polite, Crying e Smudge, um deles de protagonista, porque o guia da Poki pede um objeto principal e não colagem:
   - a: partida com o Polite;
   - b: três peças, com o Polite trocando com o Crying;

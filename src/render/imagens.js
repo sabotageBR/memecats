@@ -1,6 +1,6 @@
 // Imagens de cada gato: arte (src/arte/<id>/) quando o manifesto diz que
 // existe, gato provisorio quando nao existe ou quando falha a carga.
-// O manifesto evita pedir arquivo que nao existe (404 no console da Poki).
+// O manifesto evita pedir arquivo que nao existe (404 no console do portal).
 //
 // Cada gato rende tres telas do mesmo tamanho: fundo, gato (transparente; null
 // quando a arte veio sem recorte) e composta (fundo + gato), que e a imagem

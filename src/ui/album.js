@@ -24,7 +24,7 @@ const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 1
 const XIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 /**
- * @param {{ textos: Record<string, string>, idioma: 'en'|'pt'|'es',
+ * @param {{ textos: Record<string, string>, idioma: 'en'|'pt'|'es', agora: () => number,
  *   aoAbrir: () => void, aoFechar: () => void, aoReagir: (g: Gato) => void }} o
  */
 export function criarAlbum(o) {
@@ -60,10 +60,14 @@ export function criarAlbum(o) {
   let laco = 0;
   let pedido = 0;
 
-  $('#aFechar').setAttribute('aria-label', T.fechar);
-  btVoltar.setAttribute('aria-label', T.fechar);
-  $('#aTitulo').textContent = T.album;
-  $('#aToque').textContent = T.repetir;
+  /** Textos fixos do painel (o portal pode trocar o idioma depois de abrir o jogo). */
+  function rotular() {
+    $('#aFechar').setAttribute('aria-label', T.fechar);
+    btVoltar.setAttribute('aria-label', T.fechar);
+    if (!aberto) $('#aTitulo').textContent = T.album;
+    $('#aToque').textContent = T.repetir;
+  }
+  rotular();
 
   /** @param {HTMLCanvasElement} cv @param {Gato} g @param {boolean} livre */
   function desenharFigurinha(cv, g, livre) {
@@ -124,7 +128,7 @@ export function criarAlbum(o) {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
     const f = aberto.im.gato ? 0 : FOLGA_FOTO;
-    palco.desenhar(c, aberto.im, { x: w * f, y: h * f, w: w * (1 - 2 * f), h: h * (1 - 2 * f) }, performance.now(), { raio: 16 });
+    palco.desenhar(c, aberto.im, { x: w * f, y: h * f, w: w * (1 - 2 * f), h: h * (1 - 2 * f) }, o.agora(), { raio: 16 });
     laco = requestAnimationFrame(quadro);
   }
 
@@ -144,7 +148,7 @@ export function criarAlbum(o) {
     chip.style.background = COR_RARIDADE[g.raridade];
     $('#aNome').textContent = g.nome[o.idioma];
     cancelAnimationFrame(laco);
-    palco.iniciar(g, performance.now());
+    palco.iniciar(g, o.agora());
     o.aoReagir(g);
     laco = requestAnimationFrame(quadro);
   }
@@ -162,7 +166,7 @@ export function criarAlbum(o) {
 
   tela.addEventListener('pointerdown', () => {
     if (!aberto) return;
-    palco.iniciar(aberto.gato, performance.now());
+    palco.iniciar(aberto.gato, o.agora());
     o.aoReagir(aberto.gato);
   });
   btVoltar.addEventListener('click', voltarGrade);
@@ -172,6 +176,7 @@ export function criarAlbum(o) {
   });
 
   const api = {
+    rotular,
     get aberta() {
       return !painel.hidden;
     },

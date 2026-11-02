@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>thumb</title>
-<style>html,body{margin:0;overflow:hidden;background:#000}canvas{display:block;width:100vw;height:100vh}</style></head>
-<body><canvas id="c"></canvas>
+<style>@font-face{font-family:Fredoka;font-weight:700;src:url(../src/ui/fontes/fredoka-latin-700-normal.woff2) format('woff2')}
+html,body{margin:0;overflow:hidden;background:#000}canvas{display:block;width:100vw;height:100vh}</style></head>
+<body><canvas id="c"></canvas><pre id="medidas"></pre>
 <script type="module">
 // Thumb da Poki com tres gatos: um protagonista e dois de apoio.
 // Regras (developers.poki.com/guide/game-thumbnail): 1:1, sangrada, sem texto,
@@ -14,6 +15,9 @@
 // As fotos vem pelo manifesto (imagensDoGato), entao a arte de IA entra sozinha
 // quando substituir as originais. Foto que falhar pinta a tela de vermelho.
 // ?opcao=a|b|c (tamanho = ?s=, padrao 628)
+// ?capa&l=1920&a=1080  capa de portal em qualquer proporcao, com o titulo: uma partida com o
+//                      Spaghetti (a foto grande do catalogo, nitida em 1920) e Polite, Crying e
+//                      Smudge de figurinhas. Deixa o PNG exato em #medidas (dataURL).
 import { caminhoPeca, desenharMao } from '../src/render/cena.js';
 import { imagensDoGato } from '../src/render/imagens.js';
 import { misturar } from '../src/render/provisorio.js';
@@ -39,12 +43,14 @@ const RECORTE = {
   polite: { x: 175, y: 0, s: 450 },
   crying: { x: 230, y: 0, s: 324 },
   smudge: { x: 250, y: 50, s: 380 },
+  spaghetti: { x: 420, y: 0, s: 1024 },
 };
 // olhos dentro do recorte (0..1), para lagrimas e brilhos
 const OLHOS = {
   polite: [[0.3, 0.46], [0.69, 0.48]],
   crying: [[0.25, 0.5], [0.77, 0.5]],
   smudge: [[0.37, 0.47], [0.65, 0.41]],
+  spaghetti: [[0.36, 0.26], [0.57, 0.26]],
 };
 
 const ret = (c, x, y, w, h, r) => caminhoPeca(c, x, y, w, h, 1e-6, 1e-6, 1e-6, 1e-6, r);
@@ -58,13 +64,13 @@ async function carregar(id) {
 
 // ---------------------------------------------------------------- fundo
 /** Raios de sol a partir de (cx, cy) e patinhas leves, como o fundo do jogo. */
-function fundo(cores, cx, cy) {
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, V * 0.85);
+function fundo(cores, cx, cy, V = 628, A = V) {
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(V, A) * 0.85);
   g.addColorStop(0, cores[0]);
   g.addColorStop(0.45, cores[1]);
   g.addColorStop(1, cores[2]);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, V, V);
+  ctx.fillRect(0, 0, V, A);
   ctx.save();
   ctx.translate(cx, cy);
   ctx.fillStyle = 'rgba(255,255,255,.07)';
@@ -74,14 +80,14 @@ function fundo(cores, cx, cy) {
     const a1 = ((i + 1) / n) * TAU;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, V * 1.2, a0, a1);
+    ctx.arc(0, 0, Math.max(V, A) * 1.2, a0, a1);
     ctx.closePath();
     ctx.fill();
   }
   ctx.restore();
   ctx.fillStyle = 'rgba(255,255,255,.06)';
-  const passo = 92;
-  for (let y = 0, i = 0; y < V + passo; y += passo, i++) {
+  const passo = (92 * Math.min(V, A)) / 628;
+  for (let y = 0, i = 0; y < A + passo; y += passo, i++) {
     for (let x = (i % 2) * passo * 0.5; x < V + passo; x += passo) {
       const r = passo * 0.09;
       ctx.beginPath();
@@ -337,7 +343,7 @@ const celulaDe = (n, u, v) => Math.floor(v * n) * n + Math.floor(u * n);
  * origem e vai para o alvo), e os outros dois como figurinhas nos cantos.
  */
 function partida(heroi, apoio, k) {
-  fundo(k.cores, k.sol[0], k.sol[1]);
+  if (!k.semFundo) fundo(k.cores, k.sol[0], k.sol[1]);
   const { n, origem, alvo } = k.tab;
   const t = tabuleiro(heroi, k.tab);
   const olhos = OLHOS[heroi.id];
@@ -434,12 +440,92 @@ const OPCOES = {
   c: { ...PARTIDA, tipo: 'partida', heroi: 'crying', apoio: ['polite', 'smudge'], cores: ['#7FA0FF', '#5B3FD0', '#1F0F5C'], sol: [330, 300] },
 };
 
-const K = OPCOES[opcao] || OPCOES.a;
+// ---------------------------------------------------------------- capa de portal
+/** A partida da capa: a peca com o prato de espaguete sai da mao para o canto dela. */
+const CAPA = {
+  ...PARTIDA,
+  tipo: 'partida', heroi: 'spaghetti', apoio: ['polite', 'crying', 'smudge'], semFundo: true,
+  tab: { cx: 314, cy: 350, lado: 470, rot: -0.04, n: 3, origem: 2, alvo: 6 },
+  peca: [160, 500, 1.32, -0.12],
+  dedo: [0.3, 0.1],
+  mao: 76,
+  figs: [
+    { x: 552, y: 132, lado: 146, rot: 0.14 },
+    { x: 96, y: 142, lado: 146, rot: -0.16 },
+    { x: 552, y: 532, lado: 146, rot: -0.1 },
+  ],
+  brilhos: [[446, 60, 20], [226, 58, 13, '#FFFFFF'], [46, 330, 12, '#FFFFFF']],
+};
+
+/**
+ * Composicao de cada proporcao: esc = escala da cena (1 = 628 unidades no lado menor), cx e cy =
+ * centro da cena em fracoes da capa; titulo = centro e largura em fracoes da capa, e as linhas.
+ * Nada encosta na beirada: os portais mostram a capa em muitos tamanhos.
+ */
+const COMPOSICOES = [
+  { max: 0.62, esc: 0.93, cx: 0.5, cy: 0.61, titulo: [0.5, 0.19, 0.8], linhas: ['Meme Cats', 'Puzzle'] }, // 9:16
+  { max: 0.8, esc: 0.92, cx: 0.5, cy: 0.655, titulo: [0.5, 0.185, 0.8], linhas: ['Meme Cats', 'Puzzle'] }, // 2:3
+  { max: 1.15, esc: 0.7, cx: 0.5, cy: 0.645, titulo: [0.5, 0.17, 0.64], linhas: ['Meme Cats', 'Puzzle'] }, // 1:1
+  { max: 1.5, esc: 0.84, cx: 0.647, cy: 0.5, titulo: [0.2, 0.5, 0.31], linhas: ['Meme', 'Cats', 'Puzzle'] }, // 4:3
+  { max: 9, esc: 0.98, cx: 0.665, cy: 0.5, titulo: [0.215, 0.5, 0.345], linhas: ['Meme', 'Cats', 'Puzzle'] }, // 16:9
+];
+
+/** Uma palavra do titulo: contorno de adesivo, tinta do jogo e o amarelo do selo de combo. */
+function palavra(texto, x, y, f) {
+  ctx.font = `700 ${f}px Fredoka`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = f * 0.24;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.strokeText(texto, x, y);
+  ctx.lineWidth = f * 0.12;
+  ctx.strokeStyle = TINTA;
+  ctx.strokeText(texto, x, y);
+  const v = ctx.createLinearGradient(0, y - f * 0.75, 0, y + f * 0.05);
+  v.addColorStop(0, '#FFF27A');
+  v.addColorStop(1, '#FFAA1F');
+  ctx.fillStyle = v;
+  ctx.fillText(texto, x, y);
+}
+
+/** O titulo centrado em (cx, cy), com a linha mais larga em larg px. */
+function titulo(cx, cy, larg, linhas) {
+  ctx.font = '700 100px Fredoka';
+  const f = (100 * larg) / Math.max(...linhas.map((t) => ctx.measureText(t).width));
+  const passo = f * 1.02;
+  let y = cy - ((linhas.length - 1) * passo) / 2 + f * 0.34;
+  for (const t of linhas) {
+    palavra(t, cx, y, f);
+    y += passo;
+  }
+}
+
+/** Capa de portal L x A: fundo sem borda, a cena recomposta e o titulo, nada mais de texto. */
+function capa(gatos, L, A) {
+  cv.width = L;
+  cv.height = A;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
+  const C = COMPOSICOES.find((c) => L / A <= c.max);
+  fundo(OPCOES.a.cores, L * C.cx, A * C.cy, L, A);
+  const k = (Math.min(L, A) / V) * C.esc;
+  ctx.setTransform(k, 0, 0, k, L * C.cx - 314 * k, A * C.cy - 320 * k);
+  partida(gatos[0], gatos.slice(1), CAPA);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  titulo(L * C.titulo[0], A * C.titulo[1], L * C.titulo[2], C.linhas);
+}
+
+const K = q.has('capa') ? CAPA : OPCOES[opcao] || OPCOES.a;
 const ids = K.tipo === 'troca' ? K.gatos : [K.heroi, ...K.apoio];
 const gatos = await Promise.all(ids.map(carregar));
 if (gatos.some((x) => x.im.provisoria)) {
   ctx.fillStyle = '#FF0000';
   ctx.fillRect(0, 0, V, V);
+} else if (q.has('capa')) {
+  await document.fonts.load('700 120px Fredoka');
+  capa(gatos, parseInt(q.get('l') || '1920', 10), parseInt(q.get('a') || '1080', 10));
+  document.getElementById('medidas').textContent = cv.toDataURL('image/png');
 } else if (K.tipo === 'troca') {
   troca(gatos, K);
 } else {

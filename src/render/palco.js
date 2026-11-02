@@ -397,7 +397,7 @@ export function criarPalco() {
      * @param {CanvasRenderingContext2D} ctx
      * @param {Imagens} im
      * @param {Retangulo} r
-     * @param {number} agora ms (performance.now)
+     * @param {number} agora ms (relogio do jogo)
      * @param {{ raio?: number, alfa?: number }} [op]
      */
     desenhar(ctx, im, r, agora, op = {}) {

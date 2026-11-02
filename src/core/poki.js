@@ -1,6 +1,6 @@
 // Camada unica de contato com o SDK da Poki (copia de colortrain/src/core/poki.js, que veio de
 // carimbador-maluco e e o porte de hexadrop/src/poki.js).
-// Somente src/main.js importa este modulo (vigiado por test/estilo.test.js).
+// Somente src/core/portal.js importa este modulo (vigiado por test/estilo.test.js).
 //
 // O script v2 e so um carregador: ele injeta o nucleo com onload, sem onerror nem prazo. Com um
 // bloqueador de anuncios, o nucleo nunca chega e as promessas do SDK ficam pendentes para sempre.

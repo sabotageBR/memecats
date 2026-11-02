@@ -1,11 +1,11 @@
 // Ponto de entrada do Meme Cats Puzzle: liga tabuleiro, cena, entrada, HUD,
-// som, album e Poki. Unico modulo que importa core/poki.js.
+// som, album e o portal. Unico modulo que importa core/portal.js.
 //
 // Fluxo de um nivel: a imagem do gato aparece inteira e embaralha -> o jogador
 // troca pecas (arraste ou toque-toque); peca certa trava e cola nas vizinhas
 // certas; acertos seguidos sobem a nota sem fim e mostram o combo -> montada
 // a imagem (PERFECT se nenhuma troca errou), o gato ganha vida com a reacao do
-// meme e entra no album -> "proximo" -> intervalo comercial (a partir do nivel 4, a Poki
+// meme e entra no album -> "proximo" -> intervalo comercial (a partir do nivel 4, o portal
 // decide a frequencia) -> proximo gato.
 
 import { criarCena, PERFEITO_MS } from './render/cena.js';
@@ -19,9 +19,10 @@ import { classesIguais } from './jogo/iguais.js';
 import { CATALOGO, gatoDoNivel, gatoPorId } from './jogo/catalogo.js';
 import { criarAudio } from './core/audio.js';
 import { criarArmazem } from './core/armazenamento.js';
+import { criarRelogio } from './core/relogio.js';
 import { escolherIdioma, textos } from './i18n/textos.js';
 import { lerDepuracao } from './core/depuracao.js';
-import { poki } from './core/poki.js';
+import { portal } from './core/portal.js';
 import { criarAlbum, COR_RARIDADE } from './ui/album.js';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -30,9 +31,10 @@ const cena = criarCena(canvas);
 const audio = criarAudio();
 const armazem = criarArmazem();
 const dep = lerDepuracao();
-const idioma = /** @type {'en'|'pt'|'es'} */ (escolherIdioma());
+let idioma = /** @type {'en'|'pt'|'es'} */ (dep.lang ? escolherIdioma([dep.lang]) : escolherIdioma());
 const T = textos(idioma);
-const agora = () => performance.now();
+const relogio = criarRelogio();
+const { agora } = relogio;
 
 /** Niveis sem intervalo comercial no comeco da sessao (primeiros minutos limpos). */
 const NIVEIS_SEM_INTERVALO = 3;
@@ -103,9 +105,19 @@ function salvar() {
 /** Agenda que morre com a troca de nivel. */
 function depois(/** @type {number} */ ms, /** @type {() => void} */ fn) {
   const g = J.gen;
-  setTimeout(() => {
+  relogio.depois(ms, () => {
     if (g === J.gen) fn();
-  }, Math.max(0, ms));
+  });
+}
+
+/**
+ * Anuncio ou foco perdido: para o relogio do jogo inteiro (cena, palco, agenda, contador) e as
+ * animacoes do HUD. O som ja calou pelo onAdStart. So os portais pedem.
+ * @param {boolean} parar
+ */
+function pausarJogo(parar) {
+  relogio.pausar(parar);
+  document.body.classList.toggle('pausado', parar);
 }
 
 /** Vibracao curta (celulares que suportam). @param {number|number[]} ms */
@@ -244,9 +256,9 @@ async function iniciarNivel(mostrar = true) {
   depois(mostrar ? 720 : 0, () => audio.embaralhar());
   if (!J.carregou) {
     J.carregou = true;
-    poki.gameLoadingFinished();
+    portal.gameLoadingFinished();
   }
-  poki.measure('level', String(J.nivel), 'start');
+  portal.measure('level', String(J.nivel), 'start');
   // pre-carga do proximo gato enquanto este e jogado
   imagensDoGato(gatoDoNivel(J.nivel + 1).gato);
   depois(ms + 30, () => {
@@ -258,8 +270,8 @@ async function iniciarNivel(mostrar = true) {
     if (J.nivel <= 2) mostrarMao();
     if (J.auto) depois(J.auto, passoAuto);
     // botoes de ajuda a vista (Interaction Events: visible contra interact)
-    poki.measure('button', 'peek', 'visible');
-    if (poki.sdkPronto) poki.measure('button', 'hint', 'visible');
+    portal.measure('button', 'peek', 'visible');
+    if (portal.sdkPronto) portal.measure('button', 'hint', 'visible');
   });
 }
 
@@ -268,13 +280,13 @@ function ajudar() {
   J.erros = 0;
   if (!J.empacou) {
     J.empacou = true;
-    poki.measure('level', String(J.nivel), 'stuck');
+    portal.measure('level', String(J.nivel), 'stuck');
   }
   if (J.espiou) {
     J.espiou = false;
     atualizarHud();
     estalar($('bEspiar'));
-    poki.measure('button', 'peek', 'visible');
+    portal.measure('button', 'peek', 'visible');
   }
   $('bDica').classList.add('pulsar');
 }
@@ -333,8 +345,8 @@ function completar() {
   J.fase = 'revelando';
   J.toque = null;
   J.conta = 0;
-  poki.measure('level', String(J.nivel), 'complete');
-  poki.gameplayStop();
+  portal.measure('level', String(J.nivel), 'complete');
+  portal.gameplayStop();
   const novo = !save.gatos.includes(J.gato.id);
   if (novo) save.gatos.push(J.gato.id);
   salvar();
@@ -421,10 +433,10 @@ async function proximo() {
   $('bProximo').hidden = true;
   J.nivel++;
   salvar();
-  // intervalo comercial na pausa natural entre niveis (a Poki decide se mostra)
+  // intervalo comercial na pausa natural entre niveis (o portal decide se mostra)
   if (J.nivel - 1 >= NIVEIS_SEM_INTERVALO && !dep.semAnuncio) {
     const g = J.gen;
-    await poki.commercialBreak();
+    await portal.commercialBreak();
     if (g !== J.gen) return;
   }
   iniciarNivel(!dep.fixo);
@@ -446,7 +458,7 @@ function resolverNaHora() {
  * @returns {Promise<boolean>}
  */
 async function recompensa() {
-  if (poki.sdkPronto) return poki.rewardedBreak();
+  if (portal.sdkPronto) return portal.rewardedBreak();
   return dep.local;
 }
 
@@ -456,13 +468,13 @@ function espiar() {
   J.espiou = true;
   cena.espiar(agora(), ESPIADA_MS);
   audio.espiar();
-  poki.measure('button', 'peek', 'interact');
+  portal.measure('button', 'peek', 'interact');
   atualizarHud();
 }
 
 async function dicaComVideo() {
   if (J.fase !== 'jogando') return;
-  poki.measure('button', 'hint', 'interact');
+  portal.measure('button', 'hint', 'interact');
   const g = J.gen;
   if (!(await recompensa()) || g !== J.gen || J.fase !== 'jogando') return;
   const d = J.tab && dica(J.tab);
@@ -481,10 +493,13 @@ async function dicaComVideo() {
 
 const album = criarAlbum({
   textos: T,
-  idioma,
+  get idioma() {
+    return idioma;
+  },
+  agora,
   aoAbrir() {
     pararContagem();
-    poki.gameplayStop();
+    portal.gameplayStop();
     save.vistos = save.gatos.length;
     salvar();
     atualizarHud();
@@ -513,6 +528,8 @@ function desmarcar() {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  // o clique que devolve o foco ja chegou aqui sem pausa (o portal escuta antes, na captura)
+  if (relogio.parado) return;
   audio.iniciar();
   const p = ponto(e);
   if (J.fase === 'revelando') {
@@ -527,8 +544,8 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (J.fase !== 'jogando' || !J.tab) return;
-  // so com input real do jogador (regra do Inspector da Poki)
-  poki.gameplayStart();
+  // so com input real do jogador (regra do portal)
+  portal.gameplayStart();
   const lay = cena.layout;
   if (!lay) return;
   const c = lay.celulaEm(p.x, p.y);
@@ -563,7 +580,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   const tq = J.toque;
-  if (!tq || J.fase !== 'jogando') return;
+  if (!tq || J.fase !== 'jogando' || relogio.parado) return;
   const p = ponto(e);
   const lay = cena.layout;
   if (!lay) return;
@@ -602,8 +619,9 @@ canvas.addEventListener('pointercancel', soltar);
 /** Botoes do HUD tambem contam como input real para o gameplayStart. */
 function botao(/** @type {string} */ id, /** @type {() => void} */ fn) {
   $(id).addEventListener('click', () => {
+    if (relogio.parado) return;
     audio.iniciar();
-    if (J.fase === 'jogando' && !album.aberta) poki.gameplayStart();
+    if (J.fase === 'jogando' && !album.aberta) portal.gameplayStart();
     fn();
   });
 }
@@ -615,16 +633,18 @@ botao('bSom', () => {
   atualizarHud();
 });
 $('bProximo').addEventListener('click', () => {
+  if (relogio.parado) return;
   audio.iniciar();
   proximo();
 });
 $('bAlbum').addEventListener('click', () => {
+  if (relogio.parado) return;
   audio.iniciar();
   const novos = new Set(save.gatos.slice(save.vistos));
   album.abrir(livres(), novos);
 });
 
-// som para quando a aba some (a Poki cobra isso)
+// som para quando a aba some (o portal cobra isso)
 document.addEventListener('visibilitychange', () => {
   audio.pausarAba(document.hidden);
   // o contador nao passa de nivel com a aba escondida
@@ -647,11 +667,22 @@ function passoAuto() {
 }
 
 // ---------------------------------------------------------------- inicio
-poki.onAdStart = () => audio.mudoParaAnuncio();
-poki.onAdEnd = () => audio.voltarDoAnuncio();
-poki.init().then(() => {
+portal.onAdStart = () => audio.mudoParaAnuncio();
+portal.onAdEnd = () => audio.voltarDoAnuncio();
+// os tres ganchos abaixo so existem nos adaptadores dos portais
+portal.onPausa = pausarJogo;
+portal.aoAnuncios = (ligados) => document.body.classList.toggle('sem-anuncio', !ligados && !dep.local);
+if (portal.ligarIdioma && !dep.lang) {
+  portal.ligarIdioma((cod) => {
+    idioma = /** @type {'en'|'pt'|'es'} */ (escolherIdioma([cod]));
+    Object.assign(T, textos(idioma));
+    album.rotular();
+    atualizarHud();
+  });
+}
+portal.init().then(() => {
   // sem SDK (bloqueador) nao ha video, entao os botoes de video somem
-  if (!poki.sdkPronto && !dep.local) document.body.classList.add('sem-anuncio');
+  if (!portal.sdkPronto && !dep.local) document.body.classList.add('sem-anuncio');
 });
 audio.definirMudo(!!save.mudo);
 try {
@@ -663,7 +694,9 @@ iniciarNivel(!dep.fixo);
 requestAnimationFrame(quadro);
 if (dep.ganchos) {
   /** @type {any} */ (window).__mc = {
-    J, cena, executar, poki, audio, proximo,
+    J, cena, executar, portal, audio, proximo, relogio,
+    /** a proxima troca que trava peca (as ferramentas de captura jogam com ela) */
+    dica: () => (J.tab ? dica(J.tab) : null),
     /** joga sozinho, uma troca a cada ms, e passa de nivel */
     auto(ms = 200) {
       J.auto = ms;

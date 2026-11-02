@@ -115,3 +115,5 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--placa);font-fami
 .aviso[hidden]{display:none}
 @keyframes entra{0%{transform:translateX(-50%) translateY(-20px) scale(.7);opacity:0}100%{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
 body.sem-anuncio .anuncio{display:none}
+/* pausa do portal (anuncio ou foco perdido): o contador e os pulsos param com o relogio do jogo */
+body.pausado *,body.pausado *::before,body.pausado *::after{animation-play-state:paused!important}
