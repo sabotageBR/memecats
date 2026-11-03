@@ -1,5 +1,5 @@
 /**
- * Protocolo dos portais Y8 e CrazyGames. tools/empacotar-portal.mjs copia este arquivo para
+ * Protocolo dos portais (os adaptadores de portais/). tools/empacotar-portal.mjs copia este arquivo para
  * src/core/protocolo.js e o adaptador do portal para src/core/portal.js. Mesma base do Clock
  * Tinker e do String Cut, com a mesma interface do wrapper do jogo.
  *
@@ -256,7 +256,7 @@ export function criarPortal({ adaptador, janela = globalThis, prazos, agendar = 
       if (emJogo) {
         emJogo = false;
         sincronizar();
-        // a CrazyGames abre o jogo no carregamento: o album antes do primeiro toque fecha ali
+        // o adaptador que abre o jogo no carregamento: o album antes do primeiro toque fecha ali
       } else if (vivo && enviouCarregou && !motivos.size) enviar('gameplayStop');
     },
 
