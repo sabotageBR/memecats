@@ -4,8 +4,9 @@
 // seja. Os ganchos (window.__mc) so existem porque a pagina abre em 127.0.0.1; a captura mostra a
 // tela do publico, sem os botoes de video.
 //   node tools/video-portais.mjs video <nivel> <LxA> <dpr> <saida.mp4> [seg=21] [portal=y8]
-//   node tools/video-portais.mjs prints <pasta> [portal=y8]
+//   node tools/video-portais.mjs prints <pasta> [portal=y8]   (com itch: os 5 da itch, em 1280x800)
 //   node tools/video-portais.mjs grades <LxA> [portal=y8]    a grade de cada nivel nessa tela
+// PORTA e PORTA_DEV trocam as portas do servidor e do DevTools (6302 e 9631).
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ import { fonteRelogio } from './relogio-virtual.js';
 
 const [modo, ...args] = process.argv.slice(2);
 const FPS = 30;
-const porta = 6302, portaDep = 9631;
+const porta = Number(process.env.PORTA) || 6302, portaDep = Number(process.env.PORTA_DEV) || 9631;
 const portal = modo === 'video' ? args[5] || 'y8' : modo === 'prints' ? args[1] || 'y8' : args[1] || 'y8';
 if (!existsSync(join(RAIZ, 'dist-portais', portal, 'index.html'))) {
   process.stdout.write(`falta dist-portais/${portal}: rode tools/empacotar-portal.mjs ${portal}\n`);
@@ -43,6 +44,14 @@ const CENAS = {
     { nivel: 1, momento: 'reacao', t: 1.2 }, // Crying
     { nivel: 10, momento: 'meio', trocas: 7 }, // Cucumber
     { nivel: 27, momento: 'perfeito' }, // Venus
+  ],
+  // itch.io: 16:10, a proporcao do embed de 960x600
+  itch: [
+    { nivel: 9, momento: 'meio', trocas: 8 }, // Floppa
+    { nivel: 12, momento: 'combo', trocas: 6 }, // Spaghetti
+    { nivel: 13, momento: 'reacao', t: 0.5 }, // Screaming, AAAH!
+    { nivel: 15, momento: 'perfeito' }, // Wet
+    { nivel: 8, momento: 'meio', trocas: 9 }, // Maxwell
   ],
 };
 
@@ -185,11 +194,12 @@ if (modo === 'grades') {
   await cmd('Page.addScriptToEvaluateOnNewDocument', { source: fonteRelogio({ fps: FPS }) });
   if (modo === 'prints') {
     const pasta = args[0];
-    for (const [tipo, l, a] of [['standard', 760, 570], ['widescreen', 1280, 720]]) {
+    const conjuntos = portal === 'itch' ? [['itch', 1280, 800]] : [['standard', 760, 570], ['widescreen', 1280, 720]];
+    for (const [tipo, l, a] of conjuntos) {
       for (const [i, c] of CENAS[tipo].entries()) {
         await abrir(l, a, 1, c.nivel, c.gato);
         await cena(c);
-        const arq = join(pasta, `screenshot-${tipo}-${i + 1}-${l}x${a}.png`);
+        const arq = join(pasta, tipo === 'itch' ? `screenshot-${i + 1}-${l}x${a}.png` : `screenshot-${tipo}-${i + 1}-${l}x${a}.png`);
         await foto(arq);
         process.stdout.write(`${arq}: ${await av("[__mc.J.gato.id, __mc.J.tab.cols + 'x' + __mc.J.tab.lins, __mc.J.fase].join(' ')")}\n`);
       }

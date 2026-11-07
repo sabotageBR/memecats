@@ -1,4 +1,4 @@
-// A conferencia do empacotador dos portais: uma build limpa passa nos tres, e cada sobra reprova.
+// A conferencia do empacotador dos portais: uma build limpa passa nos quatro, e cada sobra reprova.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,8 +35,8 @@ const comBuild = (/** @type {(d:string) => void} */ mexer, /** @type {RegExp} */
   }
 };
 
-test('a build limpa passa nos tres portais', () => {
-  for (const portal of ['y8', 'crazygames', 'wavedash']) {
+test('a build limpa passa nos quatro portais', () => {
+  for (const portal of ['y8', 'crazygames', 'wavedash', 'itch']) {
     const d = montar(portal);
     try {
       assert.deepEqual(conferirBuild(d, /** @type {any} */ (portal)).falhas, [], portal);
@@ -66,4 +66,12 @@ test('Wavedash: reprova console.log, import quebrado e build sem index.html', ()
   comBuild((d) => writeFileSync(join(d, 'src/core/x.js'), 'console.log(1);\n'), /console\.log/);
   comBuild((d) => writeFileSync(join(d, 'src/core/x.js'), 'import \'./nao-existe.js\';\n'), /import quebrado/);
   comBuild((d) => rmSync(join(d, 'index.html')), /sem index\.html/);
+});
+test('itch: reprova qualquer URL externa e a marca de outro portal, a Wavedash inclusive', () => {
+  comBuild((d) => writeFileSync(join(d, 'src/core/x.js'), `export const u = '${URLS.crazygames}';\n`), /URL externa/, 'itch');
+  for (const marca of ['// window.Wavedash', '// feito para a CrazyGames', '// ids da Y8', '// feito para a POKI']) {
+    comBuild((d) => writeFileSync(join(d, 'src/core/x.js'), `${marca}\nexport {};\n`), /marca de outro portal em src\/core\/x\.js/, 'itch');
+  }
+  comBuild((d) => writeFileSync(join(d, 'src/core/wavedash.js'), 'export {};\n'), /no nome/, 'itch');
+  comBuild((d) => writeFileSync(join(d, 'src/core/x.js'), 'console.log(1);\n'), /console\.log/, 'itch');
 });

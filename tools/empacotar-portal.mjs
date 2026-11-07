@@ -3,8 +3,9 @@
 // outro portal em nome ou conteudo de arquivo, URL de fora do SDK do portal, console.log, import
 // quebrado ou arte que o manifesto pede e nao veio (conferirBuild, testada em
 // test/empacotar-portal.test.js). Na Wavedash, nenhuma URL externa, nenhuma marca de outro portal e
-// a chamada Wavedash.init no build.
-// Uso: [Y8_APP_ID=.. Y8_GAME_ID=..] node tools/empacotar-portal.mjs <y8|crazygames|wavedash> [pasta do zip]
+// a chamada Wavedash.init no build. Na itch.io, nenhuma URL externa e nenhuma marca de outro portal, a
+// Wavedash inclusive (sem SDK nenhum).
+// Uso: [Y8_APP_ID=.. Y8_GAME_ID=..] node tools/empacotar-portal.mjs <y8|crazygames|wavedash|itch> [pasta do zip]
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,15 +13,19 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { RAIZ } from './servir.mjs';
 
-// a Wavedash injeta o SDK dela na pagina: o build nao pede URL nenhuma
+// a Wavedash injeta o SDK dela na pagina, e a itch.io nao tem SDK: esses builds nao pedem URL nenhuma
 export const URLS = {
   y8: 'https://cdn.y8.com/minimal-sdk/2-0/y8.min.js',
   crazygames: 'https://sdk.crazygames.com/crazygames-sdk-v3.js',
   wavedash: '',
+  itch: '',
 };
-// na Wavedash, a marca de qualquer outro portal reprova nos arquivos de texto (tambem o "y8" solto);
-// numa imagem, os nomes longos so viram aviso, como a marca da Poki
-const MARCAS = /crazy ?games|gamedistribution|y8\.com/i;
+// na Wavedash e na itch, a marca de qualquer outro portal reprova nos arquivos de texto (tambem o "y8"
+// solto); numa imagem, os nomes longos so viram aviso, como a marca da Poki. Na itch, tambem a Wavedash.
+/** @type {Partial<Record<keyof typeof URLS, RegExp>>} */
+const MARCAS = { wavedash: /crazy ?games|gamedistribution|y8\.com/i, itch: /crazy ?games|gamedistribution|y8\.com|wavedash/i };
+/** @type {Partial<Record<keyof typeof URLS, RegExp>>} */
+const MARCAS_NOME = { wavedash: /y8|crazy|gamedistribution/i, itch: /y8|crazy|gamedistribution|wavedash/i };
 const MARCA_Y8 = /\by8\b/i;
 
 /** @param {string} d @returns {string[]} */
@@ -35,29 +40,31 @@ const semComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/
 /**
  * Confere uma build pronta (menos a arte do manifesto, que pede import). Falhas vazias = pode zipar.
  * @param {string} dist
- * @param {'y8'|'crazygames'|'wavedash'} portal
+ * @param {'y8'|'crazygames'|'wavedash'|'itch'} portal
  * @returns {{falhas:string[], avisos:string[]}}
  */
 export function conferirBuild(dist, portal) {
   const falhas = [];
   const avisos = [];
   const arquivos = listar(dist);
+  const marcas = MARCAS[portal];
+  const marcasNome = MARCAS_NOME[portal];
   for (const p of arquivos) {
     const r = relative(dist, p);
-    if (/poki/i.test(r) || (portal === 'wavedash' && /y8|crazy|gamedistribution/i.test(r))) falhas.push(`marca de outro portal no nome: ${r}`);
+    if (/poki/i.test(r) || (marcasNome && marcasNome.test(r))) falhas.push(`marca de outro portal no nome: ${r}`);
     if (/\.map$/.test(r)) falhas.push(`mapa de fonte na build: ${r}`);
     const bruto = readFileSync(p);
     if (!/\.(html|js|css|txt)$/.test(p)) {
       // imagem e fonte: a marca aqui so pode ser acaso dos bytes, e o arquivo nao muda por isso
-      const achou = bruto.toString('latin1').match(portal === 'wavedash' ? new RegExp(`poki|${MARCAS.source}`, 'i') : /poki/i);
+      const achou = bruto.toString('latin1').match(marcas ? new RegExp(`poki|${marcas.source}`, 'i') : /poki/i);
       if (achou) avisos.push(`bytes que formam "${achou[0]}" em ${r}, na posicao ${achou.index}`);
       continue;
     }
     const t = bruto.toString('utf8');
     const achou = t.match(/.{0,40}poki.{0,40}/i);
     if (achou) falhas.push(`marca de outro portal em ${r}: ${achou[0]}`);
-    if (portal === 'wavedash') {
-      const outra = t.match(new RegExp(`.{0,40}(${MARCAS.source}|${MARCA_Y8.source}).{0,40}`, 'i'));
+    if (marcas) {
+      const outra = t.match(new RegExp(`.{0,40}(${marcas.source}|${MARCA_Y8.source}).{0,40}`, 'i'));
       if (outra) falhas.push(`marca de outro portal em ${r}: ${outra[0]}`);
     }
     if (extname(p) === '.txt') continue;
@@ -84,6 +91,9 @@ export function conferirBuild(dist, portal) {
     if (!/viewport-fit=cover/.test(html)) falhas.push('index.html sem viewport-fit=cover');
   }
   if (arquivos.length > 1500) falhas.push(`${arquivos.length} arquivos, acima do limite da CrazyGames`);
+  // itch.io: ate 1.000 arquivos e 240 caracteres de caminho
+  if (portal === 'itch' && arquivos.length > 1000) falhas.push(`${arquivos.length} arquivos, acima do limite da itch.io`);
+  if (portal === 'itch') for (const p of arquivos) if (relative(dist, p).length > 240) falhas.push(`caminho acima de 240 caracteres: ${relative(dist, p)}`);
   // so o jogo vai: nada de tools/, test/, arte/ ou docs/
   for (const item of readdirSync(dist)) if (!['index.html', 'LICENCAS.txt', 'src'].includes(item)) falhas.push(`fora do jogo: ${item}`);
   // sem o init a Wavedash deixa o jogo escondido atras da tela de carregamento dela
@@ -92,9 +102,9 @@ export function conferirBuild(dist, portal) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const portal = /** @type {'y8'|'crazygames'|'wavedash'} */ (process.argv[2]);
+  const portal = /** @type {'y8'|'crazygames'|'wavedash'|'itch'} */ (process.argv[2]);
   if (!Object.hasOwn(URLS, portal)) {
-    process.stdout.write('uso: node tools/empacotar-portal.mjs <y8|crazygames|wavedash> [pasta do zip]\n');
+    process.stdout.write('uso: node tools/empacotar-portal.mjs <y8|crazygames|wavedash|itch> [pasta do zip]\n');
     process.exit(1);
   }
   const saidaZip = resolve(process.argv[3] || join(RAIZ, '../distribuicao/meme-cats-puzzle', portal));
@@ -156,8 +166,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (z.status !== 0) throw new Error(`zip: ${z.stderr}`);
   const lista = spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8' }).stdout.trim().split('\n');
   if (spawnSync('unzip', ['-tq', zip]).status !== 0 || !lista.includes('index.html')) throw new Error('zip invalido ou sem index.html na raiz');
-  if (portal === 'crazygames' || portal === 'wavedash') {
-    // a CrazyGames e a Wavedash recebem a pasta: o zip extraido fica ao lado, com o mesmo nome
+  if (portal === 'crazygames' || portal === 'wavedash' || portal === 'itch') {
+    // a CrazyGames e a Wavedash recebem a pasta: o zip extraido fica ao lado, com o mesmo nome (na
+    // itch, para conferir e provar)
     const pasta = zip.replace(/\.zip$/, '');
     rmSync(pasta, { recursive: true, force: true });
     if (spawnSync('unzip', ['-q', zip, '-d', pasta]).status !== 0) throw new Error('unzip da pasta');

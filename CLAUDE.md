@@ -34,7 +34,7 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
   - `provisorio.js`: o gato desenhado em canvas, só para quando a imagem falha ao carregar.
 - **`src/arte/`: arte processada**, que é **gerada** por `npm run arte`. O `manifesto.js` também é gerado; não edite à mão.
 - **`src/core/`:**
-  - `portal.js`: o portal do jogo. Aqui reexporta o `poki.js`; as builds da Y8, da CrazyGames e da Wavedash trocam este arquivo pelo adaptador delas;
+  - `portal.js`: o portal do jogo. Aqui reexporta o `poki.js`; as builds da Y8, da CrazyGames, da Wavedash e da itch.io trocam este arquivo pelo adaptador delas;
   - `poki.js`, cópia do colortrain, com fila e prazos;
   - `relogio.js`: o relógio do jogo (`agora`, `depois` e `pausar`), que os portais param;
   - `audio.js`: síntese, incluindo a voz de gato por formantes, a nota sem fim do combo e os sons das reações;
@@ -120,7 +120,7 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
   - `measure('level', N, 'stuck')`: o jogador empacou no nível. Aparece em Other Events.
   - `measure('button', 'peek'|'hint', 'visible'|'interact')`: botões de ajuda. Aparece em Interaction Events. `visible` sai no começo do nível (o da Dica só com SDK) e quando o Espiar recarrega.
 
-## Portais Y8, CrazyGames e Wavedash
+## Portais Y8, CrazyGames, Wavedash e itch.io
 - **Sem a Poki no zip:** `tools/empacotar-portal.mjs` tira o `poki.js`, põe no lugar o adaptador de `portais/` e a `portais/protocolo.js`, tira a tag do SDK da Poki e o bloco do banco de testes da `depuracao.js` e reprova o que sobrar: `poki` em nome ou conteúdo de texto, URL de fora do SDK do portal, `console.log`, import quebrado ou arte do manifesto que não veio. Bytes de imagem que formem `poki` por acaso só viram aviso: relate, não altere a imagem.
 - **Regras do protocolo:** mudo e pausa só quando o anúncio começa; foco perdido e aba escondida pausam e mutam; sem resposta, os anúncios desligam na sessão.
 - **Pausa:** `portal.onPausa` chama `pausarJogo`, que para `core/relogio.js` e as animações de CSS (`body.pausado`). Cena, palco, álbum, contador e toda a agenda param juntos, e a volta não salta. A Poki não pede pausa: lá o relógio é o `performance.now()`.
@@ -128,17 +128,22 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
 - **Botão de vídeo:** o `<body>` da build nasce com `sem-anuncio`, e o botão só aparece se o SDK disser que há anúncio. Sem SDK ou sem ids, o jogo segue sem ele.
 - **Y8:** os ids entram por `Y8_APP_ID` e `Y8_GAME_ID`; sem eles, o zip leva `-sem-ids` no nome e sai sem anúncios. Com o build final, a `provar-portal` usa o SDK falso desde o início, sem nunca carregar o real, e confere que os ids do zip chegam ao `init`.
 - **CrazyGames:** o zip é o da Basic Launch, sem anúncios. A Full Launch pede os anúncios, o `muteAudio`, o progresso no `SDK.data` e tirar o botão de vídeo da tela de jogo, porque a regra de anúncios proíbe pedido de rewarded em jogo ativo.
-- **Capturas:** rodam sobre `dist-portais/<portal>/` em 127.0.0.1, o único lugar em que os ganchos existem, e mostram a tela do público (sem o botão de vídeo). As portas das ferramentas novas são 6300 a 6302 e 9630 e 9631.
+- **Capturas:** rodam sobre `dist-portais/<portal>/` em 127.0.0.1, o único lugar em que os ganchos existem, e mostram a tela do público (sem o botão de vídeo). As portas das ferramentas novas são 6300 a 6302 e 9630 e 9631; `PORTA` troca a do servidor no `capas` e no `video-portais`, e `PORTA_DEV` a do DevTools no `video-portais`.
 - **Imagens:** seguem as de terceiros, sem licença verificada (ver Arte). Nada em capa, vídeo ou texto de portal diz que o jogo tem direitos sobre elas.
 - **Wavedash** (`portais/wavedash.js`, `test/wavedash.test.js`): a plataforma injeta `window.Wavedash` antes do jogo; não há script nem anúncio (`anuncios: false`: o botão da Dica não aparece e o intervalo não faz nada). O `Wavedash.init()` tira o jogo de trás da tela de carregamento dela e sai **uma vez, por fora do protocolo**: o `portal` revela no `gameLoadingFinished` (que aqui sai quando a imagem do 1º nível está pronta, sem rAF) e no `gameplayStart` antes de seguir, porque o protocolo segura o envio com o jogo pausado ou sem foco, e escondido o jogador não devolve o foco. Reserva de 8 s no adaptador. Barra de carregamento em 0,2, 0,5, 0,8 (o `load` da página, que aqui costuma chegar depois do init) e 1. O idioma vem do `getUserLanguage()` só se for en, pt ou es. A conferência (`conferirBuild`, testada em `test/empacotar-portal.test.js`) reprova na Wavedash qualquer URL externa, marca de outro portal em texto (`y8`, `crazygames`, `gamedistribution`, também em comentário; numa imagem, só aviso) e a falta do `Wavedash.init(`: por isso `src/` e `portais/protocolo.js` não citam portal nenhum. A prova é `node ../distribuicao/provar-wavedash.mjs <zip> --porta n` (e `--toque --largura 390 --altura 844`). A capa é a paisagem da CrazyGames, que só tem o título; o vídeo sai de `fontes/jogo-16x9.mp4` sem o 1º quadro (o fundo vazio antes da imagem) e sem áudio.
+- **itch.io** (`portais/itch.js`, `test/itch.test.js`, branch `itch`): sem SDK nenhum e sem anúncio (`anuncios: false`: o botão da Dica não aparece e o intervalo não faz nada, como na Wavedash; o Espiar segue grátis), sem `Wavedash.init` e sem save na nuvem. O idioma é o do navegador. O build é o da Wavedash com outro `src/core/portal.js`.
+  - A itch roda o jogo num iframe de `html-classic.itch.zone`, numa subpasta do upload, e essa origem é a mesma de todos os jogos HTML da itch. O `core/armazenamento.js` só lê e grava chaves `memecats.` e nunca apaga nem varre nada; em troca, o save passa de um upload para o outro.
+  - A conferência reprova URL externa e marca de outro portal em texto (a Wavedash inclusive, também em comentário e no nome de arquivo; numa imagem, só aviso), mais de 1.000 arquivos e caminho acima de 240 caracteres. O zip sai com a pasta extraída ao lado, em `../distribuicao/meme-cats-puzzle/itch/`.
+  - A prova é `node ../distribuicao/provar-itch.mjs <zip> --porta n --embed --largura 960 --altura 600 --prefixo memecats.` (e `--toque --largura 390 --altura 844`).
+  - Capa: `node tools/capas.mjs ../distribuicao/meme-cats-puzzle itch/`. Screenshots: `node tools/video-portais.mjs prints ../distribuicao/meme-cats-puzzle/itch itch` (os 5 de `CENAS.itch`, em 1280 × 800).
 
 | Comando | O que faz |
 |---|---|
-| `[Y8_APP_ID=.. Y8_GAME_ID=..] node tools/empacotar-portal.mjs <y8\|crazygames\|wavedash> [pasta]` | Build do portal em `dist-portais/<portal>/` e zip (padrão: `../distribuicao/meme-cats-puzzle/<portal>/`); na CrazyGames e na Wavedash, também a pasta extraída |
+| `[Y8_APP_ID=.. Y8_GAME_ID=..] node tools/empacotar-portal.mjs <y8\|crazygames\|wavedash\|itch> [pasta]` | Build do portal em `dist-portais/<portal>/` e zip (padrão: `../distribuicao/meme-cats-puzzle/<portal>/`); na CrazyGames, na Wavedash e na itch, também a pasta extraída |
 | `node tools/provar-portal.mjs <y8\|crazygames> [pasta]` | Abre o build no Chrome: pausa inteira, anúncios com SDK falso (Y8) e o que o público alcança num domínio de fora; com pasta, grava as telas que a CrazyGames olha |
-| `node tools/capas.mjs [saida]` | Capas e promos dos portais (`?capa` em `tools/thumb.html`) |
+| `node tools/capas.mjs [saida] [filtro]` | Capas e promos dos portais (`?capa` em `tools/thumb.html`); o filtro (como `itch/`) refaz só as peças que o contêm |
 | `node tools/video-portais.mjs video <nivel> <LxA> <dpr> <saida.mp4> [seg] [portal]` | Gravação contínua, com relógio virtual, jogada com toques no canvas |
-| `node tools/video-portais.mjs prints <pasta> [portal]` | Os 12 screenshots da Y8 (cenas em `CENAS`) |
+| `node tools/video-portais.mjs prints <pasta> [portal]` | Os 12 screenshots da Y8 (cenas em `CENAS`); com `itch`, os 5 da itch em 1280 × 800 |
 | `node tools/video-portais.mjs grades <LxA> [portal]` | A grade de cada nível nessa tela |
 
 Depois das capturas: `bash ../distribuicao/montar-videos.sh meme-cats-puzzle` e `node ../distribuicao/conferir.mjs meme-cats-puzzle`.
