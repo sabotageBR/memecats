@@ -1,0 +1,30 @@
+
+/* ---- GamePush: tools/empacotar-portal.mjs acrescenta este bloco so ao estilo.css deste build ---- */
+/* letras cirilicas: a Fredoka nao tem; a Nunito (SIL OFL 1.1), tambem arredondada, entra na mesma
+   familia so para o bloco cirilico. A 700 da Nunito faz o par da 600 da Fredoka, e a 800, da 700. */
+@font-face{font-family:"Fredoka";font-weight:600;font-display:swap;src:url("fontes/nunito-cyrillic-700-normal.woff2") format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Fredoka";font-weight:700;font-display:swap;src:url("fontes/nunito-cyrillic-800-normal.woff2") format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+
+/* iOS: toque longo sem menu nem selecao em nenhum lugar do jogo */
+html,body,canvas,.btn{-webkit-touch-callout:none}
+
+/* o botao da Dica diz que e um video: o selo vira "> VIDEO", no idioma da interface (o <html lang>) */
+#bDica .selo{top:auto;right:auto;left:50%;bottom:-9px;width:auto;height:auto;transform:translateX(-50%);padding:3px 7px 3px 6px;border-radius:999px;background:#FF3B6B;display:flex;align-items:center;gap:3px;color:#fff;font:700 10px/1 "Fredoka",system-ui,sans-serif;letter-spacing:.04em;white-space:nowrap}
+#bDica .selo::after{order:-1;margin-left:0;border-left-width:6px;border-top-width:4px;border-bottom-width:4px}
+#bDica .selo::before{content:"VIDEO"}
+html:lang(pt) #bDica .selo::before,html:lang(es) #bDica .selo::before{content:"VÍDEO"}
+html:lang(ru) #bDica .selo::before{content:"ВИДЕО"}
+
+/* nenhum nome corta (o checklist pede o texto inteiro e a quebra por palavra): no album, o nome da
+   figurinha quebra em duas linhas; no celular em pe, a raridade sobe para a borda da placa e o nome
+   do gato revelado quebra por palavra, em vez de virar reticencias */
+.figurinha span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal;text-align:center}
+@media (orientation:portrait){
+  .placa.revelado{flex-wrap:wrap;justify-content:center;white-space:normal;text-align:center;line-height:1.05;padding-top:11px}
+  .placa.revelado span{position:absolute;top:-8px;left:50%;transform:translateX(-50%);white-space:nowrap;box-shadow:0 0 0 2px #fff}
+  .placa.revelado b{white-space:normal;overflow:visible;text-overflow:clip}
+  .placa .novo{top:auto;bottom:-11px}
+  /* o nome em duas linhas desce a placa: o aviso "toque no gato" desce junto */
+  .aviso{top:calc(env(safe-area-inset-top,0px) + 86px)}
+}
+.cabeca h2{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.1}

@@ -18,6 +18,7 @@ html,body{margin:0;overflow:hidden;background:#000}canvas{display:block;width:10
 // ?capa&l=1920&a=1080  capa de portal em qualquer proporcao, com o titulo: uma partida com o
 //                      Spaghetti (a foto grande do catalogo, nitida em 1920) e Polite, Crying e
 //                      Smudge de figurinhas. Deixa o PNG exato em #medidas (dataURL).
+// ?capa&semtitulo&l=..&a=..  a mesma cena, centrada e sem texto nenhum (icones e fundo da GamePush).
 import { caminhoPeca, desenharMao } from '../src/render/cena.js';
 import { imagensDoGato } from '../src/render/imagens.js';
 import { misturar } from '../src/render/provisorio.js';
@@ -501,19 +502,25 @@ function titulo(cx, cy, larg, linhas) {
   }
 }
 
-/** Capa de portal L x A: fundo sem borda, a cena recomposta e o titulo, nada mais de texto. */
-function capa(gatos, L, A) {
+/** Sem titulo: a cena no centro, do maior tamanho que cabe com folga em qualquer proporcao. */
+const SEM_TITULO = { esc: 0.95, cx: 0.5, cy: 0.5 };
+
+/**
+ * Capa de portal L x A: fundo sem borda, a cena recomposta e o titulo, nada mais de texto. Sem
+ * titulo (icones e fundo), so a cena.
+ */
+function capa(gatos, L, A, semTitulo = false) {
   cv.width = L;
   cv.height = A;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingQuality = 'high';
-  const C = COMPOSICOES.find((c) => L / A <= c.max);
+  const C = semTitulo ? SEM_TITULO : COMPOSICOES.find((c) => L / A <= c.max);
   fundo(OPCOES.a.cores, L * C.cx, A * C.cy, L, A);
   const k = (Math.min(L, A) / V) * C.esc;
   ctx.setTransform(k, 0, 0, k, L * C.cx - 314 * k, A * C.cy - 320 * k);
   partida(gatos[0], gatos.slice(1), CAPA);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  titulo(L * C.titulo[0], A * C.titulo[1], L * C.titulo[2], C.linhas);
+  if (!semTitulo) titulo(L * C.titulo[0], A * C.titulo[1], L * C.titulo[2], C.linhas);
 }
 
 const K = q.has('capa') ? CAPA : OPCOES[opcao] || OPCOES.a;
@@ -524,7 +531,7 @@ if (gatos.some((x) => x.im.provisoria)) {
   ctx.fillRect(0, 0, V, V);
 } else if (q.has('capa')) {
   await document.fonts.load('700 120px Fredoka');
-  capa(gatos, parseInt(q.get('l') || '1920', 10), parseInt(q.get('a') || '1080', 10));
+  capa(gatos, parseInt(q.get('l') || '1920', 10), parseInt(q.get('a') || '1080', 10), q.has('semtitulo'));
   document.getElementById('medidas').textContent = cv.toDataURL('image/png');
 } else if (K.tipo === 'troca') {
   troca(gatos, K);

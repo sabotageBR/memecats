@@ -4,9 +4,12 @@
 // seja. Os ganchos (window.__mc) so existem porque a pagina abre em 127.0.0.1; a captura mostra a
 // tela do publico, sem os botoes de video.
 //   node tools/video-portais.mjs video <nivel> <LxA> <dpr> <saida.mp4> [seg=21] [portal=y8]
-//   node tools/video-portais.mjs prints <pasta> [portal=y8]   (com itch: os 5 da itch, em 1280x800)
+//   node tools/video-portais.mjs prints <pasta> [portal=y8]   (com itch: os 5 da itch, em 1280x800;
+//        com gamepush: os 6 da GamePush em 1280x720 e em 720x1280)
 //   node tools/video-portais.mjs grades <LxA> [portal=y8]    a grade de cada nivel nessa tela
-// PORTA e PORTA_DEV trocam as portas do servidor e do DevTools (6302 e 9631).
+// PORTA e PORTA_DEV trocam as portas do servidor e do DevTools (6302 e 9631). IDIOMA troca o idioma da
+// interface (en; o build da GamePush tem tambem ru). Os CDNs da GamePush ficam bloqueados: a captura
+// nunca carrega o SDK de verdade.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +20,7 @@ import { fonteRelogio } from './relogio-virtual.js';
 const [modo, ...args] = process.argv.slice(2);
 const FPS = 30;
 const porta = Number(process.env.PORTA) || 6302, portaDep = Number(process.env.PORTA_DEV) || 9631;
+const IDIOMA = process.env.IDIOMA || 'en';
 const portal = modo === 'video' ? args[5] || 'y8' : modo === 'prints' ? args[1] || 'y8' : args[1] || 'y8';
 if (!existsSync(join(RAIZ, 'dist-portais', portal, 'index.html'))) {
   process.stdout.write(`falta dist-portais/${portal}: rode tools/empacotar-portal.mjs ${portal}\n`);
@@ -26,7 +30,8 @@ if (!existsSync(join(RAIZ, 'dist-portais', portal, 'index.html'))) {
 /**
  * Screenshots: cada um e um momento de uma partida. nivel e gato escolhem a grade e a imagem;
  * trocas diz ate onde jogar. As imagens de 16:9 enchem a tela larga, e as de 4:3, a padrao.
- * momento: meio (peca na mao), combo (selo 2x, 3x...), perfeito, reacao (a revelacao, em t s).
+ * momento: meio (peca na mao), combo (selo 2x, 3x...), perfeito, reacao (a revelacao, em t s), album
+ * (aberto, com todos os gatos).
  */
 const CENAS = {
   standard: [
@@ -53,6 +58,15 @@ const CENAS = {
     { nivel: 15, momento: 'perfeito' }, // Wet
     { nivel: 8, momento: 'meio', trocas: 9 }, // Maxwell
   ],
+  // GamePush: 16:9 e 9:16, nos tamanhos da loja; as reacoes com fala e o PERFECT mostram o russo
+  gamepush: [
+    { nivel: 9, momento: 'meio', trocas: 8 }, // Floppa
+    { nivel: 12, momento: 'combo', trocas: 6 }, // Spaghetti
+    { nivel: 13, momento: 'reacao', t: 0.5 }, // Screaming, AAAH!
+    { nivel: 15, momento: 'perfeito' }, // Wet
+    { nivel: 11, momento: 'album' }, // o album com os 29 gatos (os nomes no idioma)
+    { nivel: 8, momento: 'meio', trocas: 9 }, // Maxwell
+  ],
 };
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -60,7 +74,8 @@ const fechar = await servir(porta);
 const perfil = mkdtempSync(join(tmpdir(), 'mc-video-'));
 const quadros = mkdtempSync(join(tmpdir(), 'mc-quadros-'));
 const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-  '--hide-scrollbars', `--remote-debugging-port=${portaDep}`, `--user-data-dir=${perfil}`, '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
+  '--hide-scrollbars', '--host-resolver-rules=MAP gs.eponesh.com ~NOTFOUND, MAP *.gamepush.com ~NOTFOUND, MAP gamepush.com ~NOTFOUND',
+  `--remote-debugging-port=${portaDep}`, `--user-data-dir=${perfil}`, '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
 let alvo = null;
 for (let k = 0; k < 60 && !alvo; k++) {
   await espera(250);
@@ -134,13 +149,14 @@ const JOGADOR = `window.__jogador = (() => {
 })();`;
 
 /** Abre o build numa tela e deixa o jogo no primeiro quadro do nivel, parado no relogio virtual. */
-async function abrir(l, a, dpr, nivel, gato) {
+async function abrir(l, a, dpr, nivel, gato, extra = '') {
   await cmd('Emulation.setDeviceMetricsOverride', { width: l, height: a, deviceScaleFactor: dpr, mobile: false });
-  await cmd('Page.navigate', { url: `http://127.0.0.1:${porta}/dist-portais/${portal}/index.html?lang=en&nivel=${nivel}${gato ? `&gato=${gato}` : ''}` });
+  await cmd('Page.navigate', { url: `http://127.0.0.1:${porta}/dist-portais/${portal}/index.html?lang=${IDIOMA}&nivel=${nivel}${gato ? `&gato=${gato}` : ''}${extra}` });
   await espera(300);
   for (let k = 0; k < 400 && !(await av("!!(window.__mc && __mc.J.tab && __mc.J.fase === 'entrando')")); k++) await espera(25);
   // a fonte e real: sem ela, o primeiro PERFECT sairia em outra letra
-  await av("document.fonts.load('700 24px Fredoka').then(() => { window.__fonte = true; })");
+  // (com o cirilico, onde o build tem: a fonte russa entra na mesma familia)
+  await av("Promise.all([document.fonts.load('700 24px Fredoka', 'Aa\u0416'), document.fonts.load('600 24px Fredoka', 'Aa\u0416')]).then(() => { window.__fonte = true; })");
   for (let k = 0; k < 100 && !(await av('!!window.__fonte')); k++) await espera(25);
   await espera(250); // o init do portal assenta, e a tela fica a do publico
   await av("document.body.classList.add('sem-anuncio')");
@@ -165,7 +181,12 @@ async function ate(cond, limite = 3000) {
 /** Leva a partida ao momento da cena. */
 async function cena(c) {
   const G = '__jogador', J = '__mc.J';
-  if (c.momento === 'meio') {
+  if (c.momento === 'album') {
+    // o jogador da captura fica parado: o album cobre a partida, que nao anda
+    await av(`${G}.parado = true; ${G}.quadro(20)`);
+    await espera(1500); // as miniaturas chegam pela rede local, fora do relogio virtual
+    await av(`${G}.quadro(10)`);
+  } else if (c.momento === 'meio') {
     // o jogador respira antes da ultima troca: o selo do combo some e a peca na mao aparece
     await ate(`${J}.tab.jogadas >= ${c.trocas} && !${G}.gesto`);
     await av(`${G}.parado = true; ${G}.quadro(32); ${G}.parado = false; ${G}.folga = 0`);
@@ -194,12 +215,15 @@ if (modo === 'grades') {
   await cmd('Page.addScriptToEvaluateOnNewDocument', { source: fonteRelogio({ fps: FPS }) });
   if (modo === 'prints') {
     const pasta = args[0];
-    const conjuntos = portal === 'itch' ? [['itch', 1280, 800]] : [['standard', 760, 570], ['widescreen', 1280, 720]];
-    for (const [tipo, l, a] of conjuntos) {
+    const conjuntos = portal === 'itch' ? [['itch', 1280, 800]]
+      : portal === 'gamepush' ? [['gamepush', 1280, 720, 'landscape'], ['gamepush', 720, 1280, 'portrait']]
+        : [['standard', 760, 570], ['widescreen', 1280, 720]];
+    for (const [tipo, l, a, nomeGp] of conjuntos) {
       for (const [i, c] of CENAS[tipo].entries()) {
-        await abrir(l, a, 1, c.nivel, c.gato);
+        await abrir(l, a, 1, c.nivel, c.gato, c.momento === 'album' ? '&album&todos' : '');
         await cena(c);
-        const arq = join(pasta, tipo === 'itch' ? `screenshot-${i + 1}-${l}x${a}.png` : `screenshot-${tipo}-${i + 1}-${l}x${a}.png`);
+        const arq = join(pasta, tipo === 'itch' ? `screenshot-${i + 1}-${l}x${a}.png`
+          : tipo === 'gamepush' ? `screenshot-${nomeGp}-${i + 1}-${l}x${a}.png` : `screenshot-${tipo}-${i + 1}-${l}x${a}.png`);
         await foto(arq);
         process.stdout.write(`${arq}: ${await av("[__mc.J.gato.id, __mc.J.tab.cols + 'x' + __mc.J.tab.lins, __mc.J.fase].join(' ')")}\n`);
       }
