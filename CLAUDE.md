@@ -158,7 +158,9 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
 
 Depois das capturas: `bash ../distribuicao/montar-videos.sh meme-cats-puzzle` e `node ../distribuicao/conferir.mjs meme-cats-puzzle`.
 
-Gravações usadas em `distribuicao/meme-cats-puzzle/fontes/`: nível 4 (o Smudge com a fala `?!`, e depois o Salad) em `960x540` dpr 2, `540x810` dpr 2 e `640x480` dpr 1,5, com 21 s.
+Gravações usadas em `distribuicao/meme-cats-puzzle/fontes/`: nível 29 (o Serious Cat, 7x5, do embaralhar ao PERFECT aos 18,3 s e à reação) em `960x540` dpr 2, `540x810` dpr 2 e `640x480` dpr 1,5 (portal `y8`) e `540x960` dpr 2 (portal `gamepush`, `IDIOMA=en`), com 21 s.
+- **Sem pausa no vídeo:** a Y8 recusa vídeo com "sudden stops/pauses" (o do Clock Tinker, em 2026-11-12). O jogo segura a imagem inteira, parada, por 750 ms no começo de cada nível, então a gravação é de **um nível só**: começa no último quadro dessa prévia (`PREVIA_FORA`) e o nível tem de durar até o fim dos 21 s, sem o próximo entrar. Até 2026-11-12 era o nível 4, com 0,7 s parados no começo e 0,5 s na entrada do Salad.
+- **Sem anúncio no vídeo:** o Chrome da captura bloqueia o SDK da Y8 (`cdn.y8.com`). Com os ids no build, ele servia um intersticial de verdade na passagem de nível.
 
 ## Comandos
 - `npm test` (`node --test test/*.test.js`, sem dependências): lógica, curva, catálogo, manifesto de arte, wrapper do SDK, protocolo dos portais, relógio, nota sem fim e estilo.

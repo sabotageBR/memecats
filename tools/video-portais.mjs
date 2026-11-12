@@ -19,6 +19,8 @@ import { fonteRelogio } from './relogio-virtual.js';
 
 const [modo, ...args] = process.argv.slice(2);
 const FPS = 30;
+/** Quadros da previa parada que ficam fora do video (ela vai do quadro 1 ao 22, a 30 fps). */
+const PREVIA_FORA = 22;
 const porta = Number(process.env.PORTA) || 6302, portaDep = Number(process.env.PORTA_DEV) || 9631;
 const IDIOMA = process.env.IDIOMA || 'en';
 const portal = modo === 'video' ? args[5] || 'y8' : modo === 'prints' ? args[1] || 'y8' : args[1] || 'y8';
@@ -74,7 +76,9 @@ const fechar = await servir(porta);
 const perfil = mkdtempSync(join(tmpdir(), 'mc-video-'));
 const quadros = mkdtempSync(join(tmpdir(), 'mc-quadros-'));
 const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-  '--hide-scrollbars', '--host-resolver-rules=MAP gs.eponesh.com ~NOTFOUND, MAP *.gamepush.com ~NOTFOUND, MAP gamepush.com ~NOTFOUND',
+  // o SDK da Y8 tambem fica de fora: com os ids no build, ele servia um intersticial de verdade na passagem de
+  // nivel, no meio da gravacao (visto em 2026-11-12)
+  '--hide-scrollbars', '--host-resolver-rules=MAP gs.eponesh.com ~NOTFOUND, MAP *.gamepush.com ~NOTFOUND, MAP gamepush.com ~NOTFOUND, MAP cdn.y8.com ~NOTFOUND, MAP *.y8.com ~NOTFOUND',
   `--remote-debugging-port=${portaDep}`, `--user-data-dir=${perfil}`, '--window-size=1280,720', 'about:blank'], { stdio: 'ignore' });
 let alvo = null;
 for (let k = 0; k < 60 && !alvo; k++) {
@@ -233,6 +237,12 @@ if (modo === 'grades') {
     const [L, A] = tam.split('x').map(Number);
     const seg = Number(segTxt || 21);
     await abrir(L, A, Number(dprTxt), nivel);
+    // O jogo segura a imagem inteira, parada, por 750 ms antes de embaralhar (ENTRADA_SEGURA, em
+    // src/render/cena.js): do quadro 1 ao 22. O video comeca no ultimo deles, e o primeiro quadro ja e o
+    // embaralhar. A Y8 recusa video com "sudden stops/pauses" (o do Clock Tinker, em 2026-11-12); por
+    // isso a gravacao e de um nivel so, longo o bastante para que a previa do seguinte fique depois dos 21 s.
+    await av(`__jogador.quadro(${PREVIA_FORA})`);
+    if (await av("__mc.J.fase !== 'entrando'")) throw new Error('o nivel saiu da previa antes da hora');
     const total = seg * FPS;
     for (let i = 0; i < total; i++) {
       if (i) await av('__jogador.quadro()');
