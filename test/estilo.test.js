@@ -59,3 +59,12 @@ test('unica URL externa e a do SDK da Poki', () => {
 test('index.html pede viewport-fit=cover', () => {
   assert.ok(/viewport-fit=cover/.test(ler(join(raiz, 'index.html'))));
 });
+
+test('adaptador do californiagames (portais/): sem URL externa, console.log, storage nem import', () => {
+  const t = ler(join(raiz, 'portais/californiagames.js'));
+  assert.ok(!/https?:\/\//.test(t), 'URL externa');
+  assert.ok(!/console\.(log|info|debug)\s*\(/.test(t), 'console.log');
+  assert.ok(!/localStorage|sessionStorage|indexedDB/.test(t), 'storage');
+  assert.ok(!/^\s*import\s/m.test(t), 'import');
+  assert.ok(!/rewardedBreak\(\s*aoIniciar|rewardedBreak\(\s*\(\)/.test(t), 'rewardedBreak na forma de funcao');
+});

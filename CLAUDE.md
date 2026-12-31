@@ -33,6 +33,12 @@ O plano aprovado fica em `~/.claude/plans/leia-esse-artigo-e-hidden-swing.md`.
 - **`src/render/`:**
   - `layout.js`: geometria pura;
   - `cena.js`: moldura, peças com tween e cola, seleção, arrasto, mão, espiada, selo de combo, PERFECT e revelação;
+  - **Cartão, cola e luz (30/12/2026, propostas de técnicas aprovadas pelo usuário; versão 0.3.0),** tudo em `cena.js`:
+    - o fundo guardado (`montarFundoPagina`) tem a luz da própria foto (`luzDaFoto`: 7 px ampliados, claridade entre 30% e 70% para os botões brancos aparecerem), grão de papel e a moldura com sombra. Mudou layout, gato ou imagem, `esquecerCarimbos` refaz;
+    - a peça solta sai pronta da `folha` (foto recortada com a quina de cartão, `molduraDeCartao`); a certa é desenhada rente, só com um resto da quina nos lados que não colaram;
+    - `op.alto` (0 a 1) é a altura da peça: afasta e enfraquece a sombra (`sombraMacia`);
+    - faíscas (`soltarFaiscas`): 12 por troca, só na costura que colou, com 350 ms. Nada de som próprio, tremor ou pausa;
+    - o laço só desenha quando `cena.precisa()` diz que algo mexe. **Método novo da cena que muda a imagem tem de pôr `suja = true`** (senão a mudança só aparece em até 2 s).
   - `palco.js`: as 8 reações. Cada pose é função pura do tempo, e as `BATIDAS` são os mesmos instantes que o som usa. Na foto sem recorte, a imagem inteira é a figurinha que faz a reação (pode sair do quadro);
   - `imagens.js`: arte pelo manifesto ou gato provisório, cache de até 3 gatos, miniaturas e a amostra para as peças iguais;
   - `provisorio.js`: o gato desenhado em canvas, só para quando a imagem falha ao carregar.

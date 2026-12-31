@@ -1,5 +1,11 @@
 // Ponto de entrada do Meme Cats Puzzle: liga tabuleiro, cena, entrada, HUD,
 // som, album e Poki. Unico modulo que importa core/poki.js.
+// Na build do californiagames.io (tools/empacotar.mjs --alvo=californiagames) o
+// import vira core/plataforma.js (portais/californiagames.js), com a mesma cara
+// e mais: idioma do portal, sinais de pausa (param o relogio do jogo e o input),
+// bloqueador de anuncios, erros tratados para a SDK e o intervalo em toda
+// passagem de nivel depois do ensino (semRitmoProprio). Na Poki esses campos nao
+// existem e nada muda.
 //
 // Fluxo de um nivel: a imagem do gato aparece inteira e embaralha -> o jogador
 // troca pecas (arraste ou toque-toque); peca certa trava e cola nas vizinhas
@@ -30,12 +36,29 @@ const cena = criarCena(canvas);
 const audio = criarAudio();
 const armazem = criarArmazem();
 const dep = lerDepuracao();
-const idioma = /** @type {'en'|'pt'|'es'} */ (escolherIdioma());
+// no californiagames o idioma vem do portal (getLanguage: pt-BR, en ou es), nunca do navegador
+const idioma = /** @type {'en'|'pt'|'es'} */ (poki.idioma ? escolherIdioma([poki.idioma]) : escolherIdioma());
 const T = textos(idioma);
-const agora = () => performance.now();
+/**
+ * Relogio do jogo: performance.now() menos o tempo em que o portal pausou. So o
+ * sinal pause do californiagames para o relogio (pausarJogo); na Poki ele nunca
+ * para e agora() e o performance.now().
+ */
+const relogio = { parado: false, paradoEm: 0, desconto: 0 };
+const agora = () => (relogio.parado ? relogio.paradoEm : performance.now()) - relogio.desconto;
+/** Pausado, o quadro fica parado; isto pede um redesenho (tela nova ou estado mudado na pausa). */
+let redesenhar = false;
 
 /** Niveis sem intervalo comercial no comeco da sessao (primeiros minutos limpos). */
 const NIVEIS_SEM_INTERVALO = 3;
+/**
+ * Niveis de ensino (a mao mostra a troca). No californiagames o portal aplica o
+ * limite de frequencia e a documentacao pede o intervalo em todo ponto natural:
+ * sai a carencia de NIVEIS_SEM_INTERVALO e fica so a regra de UX de nada no ensino.
+ */
+const NIVEIS_DE_ENSINO = 2;
+/** Tamanho do video da Dica no californiagames (3 pecas: premio pequeno). */
+const TAMANHO_DICA = 'small';
 const ESPIADA_MS = 2000;
 /** O botao de proximo aparece depois que a reacao comeca. */
 const PROXIMO_MS = 900;
@@ -106,12 +129,58 @@ function salvar() {
   armazem.gravar('save', { v: VERSAO_SAVE, nivel: J.nivel, mudo: audio.mudo, gatos: save.gatos, vistos: save.vistos });
 }
 
-/** Agenda que morre com a troca de nivel. */
+/** @typedef {{ fim: number, fn: () => void, id: any }} Agendado */
+/** Agenda pendente, no tempo do jogo: a pausa do portal desarma e a volta rearma o que faltava. */
+const agenda = /** @type {Set<Agendado>} */ (new Set());
+
+/** @param {Agendado} a @param {number} ms */
+function armar(a, ms) {
+  a.id = setTimeout(() => {
+    agenda.delete(a);
+    a.fn();
+  }, ms);
+}
+
+/** Agenda que morre com a troca de nivel (e para com o relogio do jogo). */
 function depois(/** @type {number} */ ms, /** @type {() => void} */ fn) {
   const g = J.gen;
-  setTimeout(() => {
-    if (g === J.gen) fn();
-  }, Math.max(0, ms));
+  /** @type {Agendado} */
+  const a = {
+    fim: agora() + Math.max(0, ms),
+    fn: () => {
+      if (g === J.gen) fn();
+    },
+    id: null,
+  };
+  agenda.add(a);
+  if (!relogio.parado) armar(a, Math.max(0, ms));
+}
+
+/**
+ * Sinais pause/resume do portal (californiagames: aba oculta, dialogo do portal,
+ * botao Pausar e os proprios intervalos). Para o relogio do jogo (cena, entrada,
+ * revelacao, contador e toda a agenda), o input e as animacoes do HUD; a volta
+ * continua de onde parou. O jogo nao tem pausa propria do jogador (o album nao e
+ * pausa e fica como esta), entao o resume nao desfaz nada do jogador. Como esconder
+ * a aba, a pausa para o contador do proximo (o botao so pulsa). Idempotente.
+ * Na Poki nunca e chamada.
+ * @param {boolean} parar
+ */
+function pausarJogo(parar) {
+  if (parar === relogio.parado) return;
+  if (parar) {
+    relogio.paradoEm = performance.now();
+    relogio.parado = true;
+    for (const a of agenda) clearTimeout(a.id);
+    largarArrasto();
+    pararContagem();
+  } else {
+    relogio.desconto += performance.now() - relogio.paradoEm;
+    relogio.parado = false;
+    for (const a of agenda) armar(a, Math.max(0, a.fim - agora()));
+  }
+  document.body.classList.toggle('pausado', parar);
+  redesenhar = true;
 }
 
 /** Vibracao curta (celulares que suportam). @param {number|number[]} ms */
@@ -149,6 +218,7 @@ function redimensionar() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   cena.redimensionar(window.innerWidth, window.innerHeight, dpr);
   if (J.tab && J.im) cena.configurar(J.tab, medirLayout(), J.im, J.gato);
+  redesenhar = true;
 }
 
 // -------------------------------------------------------------------- HUD
@@ -230,7 +300,10 @@ async function iniciarNivel(mostrar = true) {
   let classe;
   try {
     classe = classesIguais(amostraDasPecas(im, cols, lins, AMOSTRA), cols, lins, AMOSTRA);
-  } catch { /* ignora: sem amostra, cada peca e unica */ }
+  } catch (e) {
+    // sem amostra, cada peca e unica; no californiagames o erro tratado vai para a SDK
+    if (typeof poki.capturarErro === 'function') poki.capturarErro(e);
+  }
   J.tab = criarTabuleiro(cols, lins, sementeDoNivel(J.nivel), classe);
   J.gato = gato;
   J.im = im;
@@ -246,6 +319,7 @@ async function iniciarNivel(mostrar = true) {
   aplicarCor(gato);
   atualizarHud(true);
   cena.configurar(J.tab, medirLayout(), im, gato);
+  redesenhar = true;
   J.fase = 'entrando';
   const ms = cena.entrada(agora(), !mostrar);
   depois(mostrar ? 720 : 0, () => audio.embaralhar());
@@ -266,7 +340,7 @@ async function iniciarNivel(mostrar = true) {
     if (J.auto) depois(J.auto, passoAuto);
     // botoes de ajuda a vista (Interaction Events: visible contra interact)
     poki.measure('button', 'peek', 'visible');
-    if (poki.sdkPronto) poki.measure('button', 'hint', 'visible');
+    if (poki.sdkPronto && !poki.anunciosBloqueados) poki.measure('button', 'hint', 'visible');
   });
 }
 
@@ -319,7 +393,7 @@ function executar(a, b) {
       J.erros = 0;
       $('bDica').classList.remove('pulsar');
       $('bEspiar').classList.remove('pulsar');
-      cena.travou(travou, agora());
+      cena.travou(travou, agora(), J.seq);
       audio.travar(J.seq, travou.length > 1);
       if (J.seq >= 2) cena.combo(J.seq, travou, agora());
       vibrar(12);
@@ -435,8 +509,10 @@ async function proximo() {
   $('bProximo').hidden = true;
   J.nivel++;
   salvar();
-  // intervalo comercial na pausa natural entre niveis (a Poki decide se mostra)
-  if (J.nivel - 1 >= NIVEIS_SEM_INTERVALO && !dep.semAnuncio) {
+  // intervalo comercial na pausa natural entre niveis (a Poki decide se mostra);
+  // no californiagames (semRitmoProprio) em toda passagem depois do ensino
+  const semIntervalo = poki.semRitmoProprio ? NIVEIS_DE_ENSINO : NIVEIS_SEM_INTERVALO;
+  if (J.nivel - 1 >= semIntervalo && !dep.semAnuncio) {
     const g = J.gen;
     await poki.commercialBreak();
     if (g !== J.gen) return;
@@ -460,7 +536,8 @@ function resolverNaHora() {
  * @returns {Promise<boolean>}
  */
 async function recompensa() {
-  if (poki.sdkPronto) return poki.rewardedBreak();
+  // no californiagames o video sai sempre como { size, onStart } (o adaptador cuida da forma)
+  if (poki.sdkPronto) return poki.portal ? poki.rewardedBreak(TAMANHO_DICA) : poki.rewardedBreak();
   return dep.local;
 }
 
@@ -532,6 +609,8 @@ function desmarcar() {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  // pausado pelo portal (californiagames), o tabuleiro nao recebe toque
+  if (relogio.parado) return;
   audio.iniciar();
   const p = ponto(e);
   if (J.fase === 'revelando') {
@@ -618,9 +697,22 @@ function soltar() {
 canvas.addEventListener('pointerup', soltar);
 canvas.addEventListener('pointercancel', soltar);
 
+/** A pausa do portal chegou com uma peca na mao: ela volta para a celula, como num arrasto sem alvo. */
+function largarArrasto() {
+  const tq = J.toque;
+  if (!tq) return;
+  J.toque = null;
+  if (!tq.arrastando) return;
+  cena.arrastar(null, agora());
+  cena.marcarAlvo(-1);
+  desmarcar();
+  cena.sincronizar(agora());
+}
+
 /** Botoes do HUD tambem contam como input real para o gameplayStart. */
 function botao(/** @type {string} */ id, /** @type {() => void} */ fn) {
   $(id).addEventListener('click', () => {
+    if (relogio.parado) return;
     audio.iniciar();
     if (J.fase === 'jogando' && !album.aberta) poki.gameplayStart();
     fn();
@@ -634,10 +726,12 @@ botao('bSom', () => {
   atualizarHud();
 });
 $('bProximo').addEventListener('click', () => {
+  if (relogio.parado) return;
   audio.iniciar();
   proximo();
 });
 $('bAlbum').addEventListener('click', () => {
+  if (relogio.parado) return;
   audio.iniciar();
   const novos = new Set(save.gatos.slice(save.vistos));
   album.abrir(livres(), novos);
@@ -652,7 +746,12 @@ document.addEventListener('visibilitychange', () => {
 
 // --------------------------------------------------------------- quadro
 function quadro() {
-  cena.desenhar(agora());
+  // pausado pelo portal, o quadro fica parado (redesenha so se a tela ou o estado mudou)
+  // com o tabuleiro parado a imagem nao muda: a cena diz quando ha o que desenhar
+  if (redesenhar || (!relogio.parado && cena.precisa(agora()))) {
+    redesenhar = false;
+    cena.desenhar(agora());
+  }
   requestAnimationFrame(quadro);
 }
 
@@ -668,9 +767,12 @@ function passoAuto() {
 // ---------------------------------------------------------------- inicio
 poki.onAdStart = () => audio.mudoParaAnuncio();
 poki.onAdEnd = () => audio.voltarDoAnuncio();
+// californiagames: pause/resume do portal param e devolvem o jogo (na Poki nao ha esse sinal)
+poki.onPausa = pausarJogo;
 poki.init().then(() => {
-  // sem SDK (bloqueador) nao ha video, entao os botoes de video somem
-  if (!poki.sdkPronto && !dep.local) document.body.classList.add('sem-anuncio');
+  // sem SDK (bloqueador) nao ha video, entao os botoes de video somem; no californiagames
+  // tambem com o bloqueador que o portal detectou
+  if ((!poki.sdkPronto && !dep.local) || poki.anunciosBloqueados) document.body.classList.add('sem-anuncio');
 });
 audio.definirMudo(!!save.mudo);
 try {

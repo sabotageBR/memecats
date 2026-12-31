@@ -184,6 +184,110 @@ function textoGordo(c, partes, tam, cores) {
   }
 }
 
+// ------------------------------------------------------------ carimbos
+// Sombra, moldura de cartao e grao do papel: pintados uma vez e carimbados.
+
+/** @param {number} w @param {number} h */
+function tela(w, h) {
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.ceil(w));
+  cv.height = Math.max(1, Math.ceil(h));
+  return cv;
+}
+
+/** Quanto a sombra passa da peca, em partes do lado menor. */
+const SOMBRA_FOLGA = 0.22;
+/**
+ * Sombra macia de uma peca (a peca reduzida a poucos px e ampliada: borra sem
+ * ctx.filter, que falta no Safari do iPhone).
+ * @param {number} w @param {number} h
+ */
+function sombraMacia(w, h) {
+  const f = Math.min(w, h) * SOMBRA_FOLGA;
+  const k = 12 / Math.min(w, h);
+  const mini = tela((w + f * 2) * k, (h + f * 2) * k);
+  const m = /** @type {CanvasRenderingContext2D} */ (mini.getContext('2d'));
+  m.scale(mini.width / (w + f * 2), mini.height / (h + f * 2));
+  m.fillStyle = '#140A28';
+  m.fillRect(f, f, w, h);
+  const cv = tela((w + f * 2) / 2, (h + f * 2) / 2);
+  const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
+  c.imageSmoothingQuality = 'high';
+  // quatro passadas de meio px do carimbo pequeno: some a cara de grade
+  const d = cv.width / mini.width / 2;
+  for (const [dx, dy] of [[-d, -d], [d, -d], [-d, d], [d, d]]) {
+    c.globalAlpha = 0.34;
+    c.drawImage(mini, dx, dy, cv.width, cv.height);
+  }
+  return { cv, f };
+}
+
+/** Lados que a peca ainda tem soltos, no indice da moldura de cartao. */
+const LADO = { l: 1, t: 2, r: 4, b: 8 };
+/**
+ * Espessura de cartao: luz em cima e a esquerda, sombra embaixo e a direita, e
+ * uma dobra larga e fraca por dentro. So nos lados soltos: onde colou, nada.
+ * @param {number} w @param {number} h px do canvas @param {number} lados soma de LADO
+ * @param {number} g recuo da borda @param {number} raio @param {number} fio espessura do filete
+ */
+function molduraDeCartao(w, h, lados, g, raio, fio) {
+  const [l, t, r, b] = [LADO.l, LADO.t, LADO.r, LADO.b].map((v) => (lados & v ? g : 0));
+  const cv = tela(w, h);
+  const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
+  const longe = w + h;
+  caminhoPeca(c, 0, 0, w, h, l, t, r, b, raio);
+  c.clip();
+  // cada faixa e a peca menos ela mesma andada na diagonal; do lado colado o
+  // recorte vai longe e nao sobra faixa
+  for (const [cor, e] of /** @type {[string, number][]} */ ([
+    ['rgba(255,255,255,.15)', fio * 2.8], ['rgba(30,14,60,.18)', -fio * 2.8],
+    ['rgba(255,255,255,.6)', fio], ['rgba(30,14,60,.45)', -fio],
+  ])) {
+    const faixa = tela(w, h);
+    const f = /** @type {CanvasRenderingContext2D} */ (faixa.getContext('2d'));
+    f.fillStyle = cor;
+    f.fillRect(0, 0, w, h);
+    f.globalCompositeOperation = 'destination-out';
+    const x0 = l ? l + e : -longe;
+    const y0 = t ? t + e : -longe;
+    const x1 = r ? w - r + e : w + longe;
+    const y1 = b ? h - b + e : h + longe;
+    const q = (/** @type {number} */ v) => (v ? 1e-6 : 0);
+    caminhoPeca(f, x0, y0, x1 - x0, y1 - y0, q(l), q(t), q(r), q(b), raio);
+    f.fillStyle = '#000';
+    f.fill();
+    c.drawImage(faixa, 0, 0);
+  }
+  return cv;
+}
+
+/** @type {HTMLCanvasElement|null} */
+let grao = null;
+/** Grao de papel do fundo (azulejo que se repete, feito uma vez). */
+function graoDePapel() {
+  if (grao) return grao;
+  const n = 128;
+  grao = tela(n, n);
+  const c = /** @type {CanvasRenderingContext2D} */ (grao.getContext('2d'));
+  const d = c.createImageData(n, n);
+  let s = 7919;
+  for (let i = 0; i < d.data.length; i += 4) {
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    const v = (s >>> 16) & 255;
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = v;
+    d.data[i + 3] = 255;
+  }
+  c.putImageData(d, 0, 0);
+  return grao;
+}
+
+/** Faiscas de cola: vida, quantas por leva e tamanho maximo. */
+const FAISCA_MS = 350;
+/** a peca ainda esta chegando quando trava: a faisca sai quando ela encosta */
+const FAISCA_ESPERA = 90;
+const FAISCA_MAX = 64;
+const FAISCA_LEVA = 12;
+
 /** @param {HTMLCanvasElement} canvas */
 export function criarCena(canvas) {
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -228,7 +332,195 @@ export function criarCena(canvas) {
   let selo = null;
   /** inicio do PERFECT (-1 nenhum) */
   let perfeitoT0 = -1;
+  /** carimbos do tamanho de peca atual (refeitos quando a tela ou a grade muda) */
+  /** @type {null|{ cv: HTMLCanvasElement, f: number }} */
+  let sombraPeca = null;
+  /** @type {Map<number, HTMLCanvasElement>} */
+  const cartoes = new Map();
+  /** todas as pecas soltas ja recortadas e com a quina, lado a lado (um desenho por peca, sem recorte) */
+  /** @type {HTMLCanvasElement|null} */
+  let folha = null;
+  /** faiscas de cola: lista fixa, a mais velha da lugar a nova */
+  const faiscas = Array.from({ length: FAISCA_MAX }, () => ({ t0: -1e9, x: 0, y: 0, dx: 0, dy: 0, tam: 0, cor: '#FFFFFF' }));
+  let proxFaisca = 0;
+  let faiscasAte = 0;
+  /** ate quando ha peca andando */
+  let animAte = 0;
+  /** algo mudou desde o ultimo desenho */
+  let suja = true;
+  let estavaViva = true;
+  let desenhadaEm = -1e9;
+  // aparelho com pouca memoria apaga os canvases guardados: refaz tudo
+  canvas.addEventListener('contextrestored', () => esquecerCarimbos());
+
+  function esquecerCarimbos() {
+    fundoPagina = null;
+    sombraPeca = null;
+    cartoes.clear();
+    folha = null;
+    grao = null;
+    suja = true;
+  }
+
+  /** @param {number} lados */
+  function cartao(lados) {
+    let cv = cartoes.get(lados);
+    if (!cv && lay) {
+      const g = Math.max(1.5, lay.ref * 0.0035);
+      const menor = Math.min(lay.pw, lay.ph);
+      // peca pequena de celular: filete de 1 px, para nao comer a foto
+      cv = molduraDeCartao(lay.pw * dpr, lay.ph * dpr, lados, g * dpr, menor * 0.1 * dpr, (menor < 80 ? 1 : 2) * dpr);
+      cartoes.set(lados, cv);
+    }
+    return /** @type {HTMLCanvasElement} */ (cv);
+  }
+
+  /** Pinta a folha de pecas soltas. A peca p fica no lugar dela na imagem, em celulas de px inteiros. */
+  function montarFolha() {
+    if (!tab || !lay || !im) return;
+    const w = Math.ceil(lay.pw * dpr);
+    const h = Math.ceil(lay.ph * dpr);
+    const cv = tela(w * tab.cols, h * tab.lins);
+    const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
+    const g = Math.max(1.5, lay.ref * 0.0035) * dpr;
+    const raio = Math.min(lay.pw, lay.ph) * 0.1 * dpr;
+    const quina = cartao(LADO.l | LADO.t | LADO.r | LADO.b);
+    c.imageSmoothingQuality = 'high';
+    const sw = im.w / tab.cols;
+    const sh = im.h / tab.lins;
+    for (let p = 0; p < tab.pos.length; p++) {
+      const x = (p % tab.cols) * w;
+      const y = Math.floor(p / tab.cols) * h;
+      c.save();
+      caminhoPeca(c, x, y, w, h, g, g, g, g, raio);
+      c.clip();
+      c.drawImage(im.composta, (p % tab.cols) * sw, Math.floor(p / tab.cols) * sh, sw, sh, x, y, w, h);
+      c.restore();
+      c.drawImage(quina, x, y, w, h);
+    }
+    folha = cv;
+  }
+
+  /** Uma leva de faiscas ao longo das costuras que acabaram de colar. @param {number[]} celulas @param {number} agora @param {number} seq */
+  function soltarFaiscas(celulas, agora, seq) {
+    if (!tab || !lay) return;
+    /** @type {[number, number, number, number][]} inicio da costura e direcao dela */
+    const costuras = [];
+    for (const c of celulas) {
+      const r = lay.celula(c);
+      const col = c % tab.cols;
+      if (colada(tab, c, 'd')) costuras.push([r.x + r.w, r.y, 0, r.h]);
+      if (colada(tab, c, 'b')) costuras.push([r.x, r.y + r.h, r.w, 0]);
+      if (col > 0 && colada(tab, c - 1, 'd')) costuras.push([r.x, r.y, 0, r.h]);
+      if (c >= tab.cols && colada(tab, c - tab.cols, 'b')) costuras.push([r.x, r.y, r.w, 0]);
+    }
+    if (!costuras.length) return;
+    const cores = CORES_COMBO[Math.min(CORES_COMBO.length - 1, Math.max(0, Math.floor((seq - 2) / 2)))];
+    const alcance = Math.min(lay.pw, lay.ph) * 0.3;
+    for (let i = 0; i < FAISCA_LEVA; i++) {
+      const [x, y, w, h] = costuras[i % costuras.length];
+      const u = 0.08 + 0.84 * Math.random();
+      const lado = Math.floor(i / costuras.length) % 2 ? 1 : -1;
+      const d = lado * alcance * (0.35 + 0.65 * Math.random());
+      const desvio = (Math.random() - 0.5) * alcance * 0.5;
+      const f = faiscas[proxFaisca];
+      proxFaisca = (proxFaisca + 1) % FAISCA_MAX;
+      f.t0 = agora + FAISCA_ESPERA;
+      f.x = x + w * u;
+      f.y = y + h * u;
+      f.dx = h ? d : desvio;
+      f.dy = h ? desvio : d;
+      f.tam = Math.min(6, Math.max(5, lay.ref * 0.012)) * (0.75 + 0.25 * Math.random());
+      f.cor = i % 3 ? cores[i % 2] : '#FFFFFF';
+    }
+    faiscasAte = agora + FAISCA_ESPERA + FAISCA_MS;
+  }
+
+  /** @param {number} agora */
+  function desenharFaiscas(agora) {
+    if (agora >= faiscasAte) return;
+    for (const f of faiscas) {
+      const k = (agora - f.t0) / FAISCA_MS;
+      if (k < 0 || k >= 1) continue;
+      const e = saida(k);
+      ctx.fillStyle = f.cor;
+      ctx.beginPath();
+      ctx.arc(f.x + f.dx * e, f.y + f.dy * e, (f.tam / 2) * (1 - k * k * k), 0, TAU);
+      ctx.fill();
+    }
+  }
   const palco = criarPalco();
+
+  /** O fundo com a luz da propria foto: reduzida a 7 px e ampliada (borra sem filtro), puxada para a cor do gato. */
+  function luzDaFoto(/** @type {CanvasRenderingContext2D} */ c) {
+    if (!gato) return;
+    const n = 7;
+    const base = parseInt(gato.cor.slice(1), 16);
+    const cor = [(base >> 16) & 255, (base >> 8) & 255, base & 255];
+    let mini = tela(n, n);
+    let m = /** @type {CanvasRenderingContext2D} */ (mini.getContext('2d', { willReadFrequently: true }));
+    m.fillStyle = gato.cor;
+    m.fillRect(0, 0, n, n);
+    if (im) {
+      m.imageSmoothingQuality = 'high';
+      // em dois passos: direto da foto grande para 7 px, so alguns pixels contariam
+      const meio = tela(96, 96);
+      const q = /** @type {CanvasRenderingContext2D} */ (meio.getContext('2d'));
+      q.imageSmoothingQuality = 'high';
+      // o pedaco do meio da foto com a proporcao da tela (esticada, a mancha viraria listra)
+      const corte = Math.min(im.w / W, im.h / H);
+      q.drawImage(im.composta, (im.w - W * corte) / 2, (im.h - H * corte) / 2, W * corte, H * corte, 0, 0, 96, 96);
+      m.drawImage(meio, 0, 0, n, n);
+      const d = m.getImageData(0, 0, n, n);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const v = [0, 1, 2].map((k) => d.data[i + k] * 0.45 + cor[k] * 0.55);
+        // misturar cores opostas acinzenta: devolve um pouco da cor
+        const cinza = (v[0] + v[1] + v[2]) / 3;
+        for (let j = 0; j < 3; j++) v[j] = Math.max(0, (cinza + (v[j] - cinza) * 1.3) * 1.1);
+        // nada passa de 70% de claridade: os botoes brancos precisam aparecer
+        const luz = (v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11) / 255;
+        const k = luz > 0.7 ? 0.7 / luz : luz < 0.3 ? 0.3 / Math.max(0.1, luz) : 1;
+        for (let j = 0; j < 3; j++) d.data[i + j] = v[j] * k;
+      }
+      m.putImageData(d, 0, 0);
+    }
+    // amplia de 3 em 3: um pulo so deixaria a grade de 7 px aparecendo
+    for (const lado of [21, 63, 324]) {
+      const cv = tela(lado, lado);
+      m = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
+      m.imageSmoothingQuality = 'high';
+      const p = lado / mini.width / 2;
+      for (const [i, [dx, dy]] of [[-p, -p], [p, -p], [-p, p], [p, p]].entries()) {
+        m.globalAlpha = 1 / (i + 1);
+        m.drawImage(mini, dx - p, dy - p, lado + p * 2, lado + p * 2);
+      }
+      mini = cv;
+    }
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(mini, 6, 6, 312, 312, 0, 0, W, H);
+    const g = c.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.45, Math.hypot(W, H) * 0.56);
+    g.addColorStop(0, 'rgba(26,16,48,0)');
+    g.addColorStop(1, 'rgba(26,16,48,.34)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  }
+
+  /** Moldura branca com a sombra dela e a caixa escura das pecas: tudo parado, vai no fundo. */
+  function assarMoldura(/** @type {CanvasRenderingContext2D} */ c) {
+    if (!lay || !gato) return;
+    const { x, y, w, h, borda, ix, iy, iw, ih } = lay;
+    c.save();
+    c.shadowColor = 'rgba(20,10,40,.42)';
+    c.shadowBlur = borda * 2.5 * dpr;
+    c.shadowOffsetY = borda * 0.6 * dpr;
+    retArred(c, x, y, w, h, borda * 1.8);
+    c.fillStyle = '#FFFFFF';
+    c.fill();
+    c.restore();
+    retArred(c, ix, iy, iw, ih, borda * 0.9);
+    c.fillStyle = misturar(gato.cor, '#2A2238', 0.55);
+    c.fill();
+  }
 
   function montarFundoPagina() {
     if (!gato) return;
@@ -237,11 +529,7 @@ export function criarCena(canvas) {
     cv.height = Math.max(1, Math.round(H * dpr));
     const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const g = c.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, Math.hypot(W, H) * 0.6);
-    g.addColorStop(0, misturar(gato.cor, '#FFFFFF', 0.28));
-    g.addColorStop(1, misturar(gato.cor, '#1A1030', 0.35));
-    c.fillStyle = g;
-    c.fillRect(0, 0, W, H);
+    luzDaFoto(c);
     // patinhas espalhadas, bem leves
     c.fillStyle = 'rgba(255,255,255,.07)';
     const passo = Math.max(70, Math.min(W, H) / 5);
@@ -254,6 +542,17 @@ export function criarCena(canvas) {
         c.fill();
       }
     }
+    // grao de papel, so no fundo: a foto e as pecas ficam de fora
+    const padrao = c.createPattern(graoDePapel(), 'repeat');
+    if (padrao) {
+      c.save();
+      c.globalCompositeOperation = 'soft-light';
+      c.globalAlpha = 0.12;
+      c.fillStyle = padrao;
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
+    assarMoldura(c);
     fundoPagina = cv;
     corPagina = gato.cor;
   }
@@ -266,10 +565,10 @@ export function criarCena(canvas) {
   /** @param {number} p @param {number} agora */
   function posPeca(p, agora) {
     const a = anim[p];
-    if (!a) return { x: 0, y: 0, parada: true };
+    if (!a) return { x: 0, y: 0, parada: true, k: 1 };
     const k = lim((agora - a.t0) / a.dur);
     const e = a.curva(k);
-    return { x: a.x0 + (a.x1 - a.x0) * e, y: a.y0 + (a.y1 - a.y0) * e, parada: k >= 1 };
+    return { x: a.x0 + (a.x1 - a.x0) * e, y: a.y0 + (a.y1 - a.y0) * e, parada: k >= 1, k };
   }
 
   /** Pecas direto no lugar (sem tween). */
@@ -294,6 +593,7 @@ export function criarCena(canvas) {
       anim[p] = { x0: cur.x, y0: cur.y, x1: r.x, y1: r.y, t0: agora, dur, curva: mola };
       mexeu = true;
     });
+    if (mexeu) animAte = Math.max(animAte, agora + dur);
     return mexeu ? dur : 0;
   }
 
@@ -310,7 +610,7 @@ export function criarCena(canvas) {
    * @param {number} p peca
    * @param {{ x: number, y: number }} pos canto atual
    * @param {number} agora
-   * @param {{ escala?: number, sombra?: number, solto?: boolean }} [op]
+   * @param {{ escala?: number, alto?: number, solto?: boolean }} [op] alto: 0 na mesa, 1 no ponto mais alto
    */
   function desenharPeca(c, p, pos, agora, op = {}) {
     if (!tab || !lay || !im) return;
@@ -345,26 +645,49 @@ export function criarCena(canvas) {
       ctx.scale(s, s);
       ctx.translate(-(x + pw / 2), -(y + ph / 2));
     }
-    if (!presa) {
-      caminhoPeca(ctx, x, y + (op.sombra || 2), pw, ph, l, t, r, b, raio);
-      ctx.fillStyle = `rgba(20,10,40,${op.sombra ? 0.3 : 0.22})`;
+    if (op.alto !== undefined) {
+      // quanto mais alta a peca, mais longe e mais fraca a sombra
+      if (!sombraPeca) sombraPeca = sombraMacia(pw, ph);
+      const { cv, f } = sombraPeca;
+      const d = Math.min(4 + 8 * op.alto, Math.min(pw, ph) * 0.14);
+      const base = ctx.globalAlpha;
+      ctx.globalAlpha = base * (0.6 - 0.16 * op.alto);
+      ctx.drawImage(cv, x - f + d * 0.4, y - f + d, pw + f * 2, ph + f * 2);
+      ctx.globalAlpha = base;
+    } else if (!presa) {
+      caminhoPeca(ctx, x, y + 2, pw, ph, l, t, r, b, raio);
+      ctx.fillStyle = 'rgba(20,10,40,.22)';
       ctx.fill();
     }
-    caminhoPeca(ctx, x, y, pw, ph, l, t, r, b, raio);
-    ctx.save();
-    ctx.clip();
-    recorte(im, p, x, y, pw, ph);
-    ctx.restore();
     if (!presa) {
-      ctx.strokeStyle = 'rgba(255,255,255,.55)';
-      ctx.lineWidth = Math.max(1, g * 0.7);
-      ctx.stroke();
+      // peca solta: ja vem recortada, com a quina de cartao em volta
+      if (!folha) montarFolha();
+      if (folha) {
+        const w = folha.width / tab.cols;
+        const h = folha.height / tab.lins;
+        ctx.drawImage(folha, (p % tab.cols) * w, Math.floor(p / tab.cols) * h, w, h, x, y, pw, ph);
+      }
+    } else {
+      caminhoPeca(ctx, x, y, pw, ph, l, t, r, b, raio);
+      ctx.save();
+      ctx.clip();
+      recorte(im, p, x, y, pw, ph);
+      ctx.restore();
+    }
+    // a certa fica rente: so um resto da quina, nos lados que ainda nao colaram
+    const lados = (l ? LADO.l : 0) | (t ? LADO.t : 0) | (r ? LADO.r : 0) | (b ? LADO.b : 0);
+    if (presa && lados) {
+      const base = ctx.globalAlpha;
+      ctx.globalAlpha = base * 0.3;
+      ctx.drawImage(cartao(lados), x, y, pw, ph);
+      ctx.globalAlpha = base;
     }
     if (fl !== undefined) {
       const k = (agora - fl) / 420;
       if (k >= 1) flashes.delete(c);
       else {
         ctx.fillStyle = `rgba(255,255,255,${0.65 * (1 - k)})`;
+        caminhoPeca(ctx, x, y, pw, ph, l, t, r, b, raio);
         ctx.fill();
       }
     }
@@ -389,7 +712,7 @@ export function criarCena(canvas) {
       if (pos.parada) desenharPeca(c, p, pos, agora);
       else mov.push([c, p, pos]);
     }
-    for (const [c, p, pos] of /** @type {[number, number, { x: number, y: number }][]} */ (mov)) desenharPeca(c, p, pos, agora, { solto: true, sombra: 4 });
+    for (const [c, p, pos] of /** @type {[number, number, { x: number, y: number, k: number }][]} */ (mov)) desenharPeca(c, p, pos, agora, { solto: true, alto: Math.sin(Math.PI * lim(pos.k)) });
     // alvo do arrasto
     if (alvo >= 0) {
       const r = lay.celula(alvo);
@@ -413,7 +736,7 @@ export function criarCena(canvas) {
       const p = tab.pos[sel];
       const pos = posPeca(p, agora);
       const bob = Math.sin(agora / 160) * lay.ph * 0.02;
-      desenharPeca(sel, p, { x: pos.x, y: pos.y - lay.ph * 0.05 + bob }, agora, { escala: 1.07, sombra: 6, solto: true });
+      desenharPeca(sel, p, { x: pos.x, y: pos.y - lay.ph * 0.05 + bob }, agora, { escala: 1.07, alto: 0, solto: true });
       const r = lay.celula(sel);
       ctx.save();
       retArred(ctx, pos.x - lay.pw * 0.035, pos.y - lay.ph * 0.085 + bob, r.w * 1.07, r.h * 1.07, Math.min(r.w, r.h) * 0.12);
@@ -424,7 +747,7 @@ export function criarCena(canvas) {
     }
     if (arrasto) {
       const p = tab.pos[arrasto.c];
-      desenharPeca(arrasto.c, p, { x: arrasto.x - lay.pw / 2, y: arrasto.y - lay.ph / 2 }, agora, { escala: 1.12, sombra: 10, solto: true });
+      desenharPeca(arrasto.c, p, { x: arrasto.x - lay.pw / 2, y: arrasto.y - lay.ph / 2 }, agora, { escala: 1.12, alto: 1, solto: true });
     }
   }
 
@@ -615,7 +938,7 @@ export function criarCena(canvas) {
       dpr = d;
       canvas.width = Math.round(w * d);
       canvas.height = Math.round(h * d);
-      fundoPagina = null;
+      esquecerCarimbos();
     },
     /**
      * @param {Tabuleiro} t @param {Layout} l @param {Imagens} img @param {Gato} g
@@ -625,7 +948,7 @@ export function criarCena(canvas) {
       tab = t;
       lay = l;
       im = img;
-      if (gato !== g) fundoPagina = null;
+      esquecerCarimbos();
       gato = g;
       if (novo) {
         sel = null;
@@ -652,6 +975,7 @@ export function criarCena(canvas) {
       if (!tab || !lay) return 0;
       const segura = rapido ? 0 : ENTRADA_SEGURA;
       entradaT0 = agora;
+      animAte = agora + segura + ENTRADA_VOO + 7 * 18;
       tab.pos.forEach((p, c) => {
         const de = /** @type {Layout} */ (lay).celula(p);
         const para = /** @type {Layout} */ (lay).celula(c);
@@ -661,14 +985,17 @@ export function criarCena(canvas) {
     },
     /** @param {number} agora */
     sincronizar(agora) {
+      suja = true;
       return sincronizar(agora);
     },
-    /** @param {number[]} celulas @param {number} agora */
-    travou(celulas, agora) {
+    /** @param {number[]} celulas @param {number} agora @param {number} [seq] acertos seguidos (a cor das faiscas) */
+    travou(celulas, agora, seq = 1) {
       for (const c of celulas) flashes.set(c, agora);
+      soltarFaiscas(celulas, agora, seq);
     },
     /** @param {number|null} c */
     selecionar(c) {
+      suja = true;
       sel = c;
     },
     /**
@@ -677,6 +1004,7 @@ export function criarCena(canvas) {
      * @param {null|{ c: number, x: number, y: number }} a @param {number} agora
      */
     arrastar(a, agora) {
+      suja = true;
       if (!a && arrasto && tab && lay) {
         const p = tab.pos[arrasto.c];
         const x = arrasto.x - lay.pw / 2;
@@ -687,14 +1015,17 @@ export function criarCena(canvas) {
     },
     /** @param {number} c */
     marcarAlvo(c) {
+      suja = true;
       alvo = c;
     },
     /** @param {number} c @param {number} agora */
     tremer(c, agora) {
+      suja = true;
       tremidas.set(c, agora);
     },
     /** @param {null|{ de: number, para: number }} m @param {number} agora */
     mostrarMao(m, agora) {
+      suja = true;
       mao = m ? { ...m, t0: agora } : null;
     },
     get temMao() {
@@ -702,6 +1033,7 @@ export function criarCena(canvas) {
     },
     /** @param {number} agora @param {number} ms */
     espiar(agora, ms) {
+      suja = true;
       espiada = { t0: agora, dur: ms };
     },
     /**
@@ -709,10 +1041,12 @@ export function criarCena(canvas) {
      * @param {number} n @param {number[]} celulas @param {number} agora
      */
     combo(n, celulas, agora) {
+      suja = true;
       if (celulas.length) selo = { n, celulas: celulas.slice(), t0: agora };
     },
     /** PERFECT sobre o quadro; a revelacao entra PERFEITO_MS depois. @param {number} agora */
     perfeito(agora) {
+      suja = true;
       perfeitoT0 = agora;
       selo = null;
     },
@@ -722,6 +1056,7 @@ export function criarCena(canvas) {
      * @param {number} agora
      */
     revelar(agora) {
+      suja = true;
       revelacao = { t0: agora };
       palcoT0 = agora + BRILHO_MS;
       palcoIniciado = false;
@@ -735,6 +1070,7 @@ export function criarCena(canvas) {
     },
     /** Repete a reacao (toque no gato revelado). @param {number} agora */
     reagir(agora) {
+      suja = true;
       if (!revelacao || !gato || agora < palcoT0) return false;
       palco.iniciar(gato, agora);
       return true;
@@ -743,8 +1079,22 @@ export function criarCena(canvas) {
     noQuadro(/** @type {number} */ x, /** @type {number} */ y) {
       return !!lay && x >= lay.x && y >= lay.y && x <= lay.x + lay.w && y <= lay.y + lay.h;
     },
+    /**
+     * Ha o que redesenhar? Com o tabuleiro parado o quadro nao muda, e o laco
+     * pula (de 2 em 2 segundos desenha assim mesmo, por garantia).
+     * @param {number} agora
+     */
+    precisa(agora) {
+      const viva = !!(revelacao || arrasto || mao || espiada || selo || flashes.size || tremidas.size)
+        || sel !== null || alvo >= 0 || perfeitoT0 >= 0 || agora < animAte || agora < faiscasAte;
+      const sim = viva || estavaViva || suja || agora - desenhadaEm > 2000;
+      estavaViva = viva;
+      return sim;
+    },
     /** @param {number} agora */
     desenhar(agora) {
+      suja = false;
+      desenhadaEm = agora;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (!gato || !lay || !tab || !im) {
         ctx.fillStyle = '#2A2238';
@@ -755,20 +1105,7 @@ export function criarCena(canvas) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (fundoPagina) ctx.drawImage(fundoPagina, 0, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // moldura
-      const { x, y, w, h, borda, ix, iy, iw, ih } = lay;
-      ctx.save();
-      ctx.shadowColor = 'rgba(20,10,40,.35)';
-      ctx.shadowBlur = borda * 2.5;
-      ctx.shadowOffsetY = borda * 0.6;
-      retArred(ctx, x, y, w, h, borda * 1.8);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.restore();
-      retArred(ctx, ix, iy, iw, ih, borda * 0.9);
-      ctx.fillStyle = misturar(gato.cor, '#2A2238', 0.55);
-      ctx.fill();
-
+      const { borda, ix, iy, iw, ih } = lay;
       const raioQuadro = borda * 0.9;
       if (revelacao) {
         const tP = agora - palcoT0;
@@ -820,6 +1157,7 @@ export function criarCena(canvas) {
         retArred(ctx, ix, iy, iw, ih, raioQuadro);
         ctx.clip();
         desenharPecas(agora);
+        desenharFaiscas(agora);
         ctx.restore();
         // a peca levantada ou arrastada pode sair do quadro
         desenharLevantadas(agora);
